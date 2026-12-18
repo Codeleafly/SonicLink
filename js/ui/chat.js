@@ -51,8 +51,16 @@ export class ChatFeedUI {
     if (telemetry.correctedBits > 0) {
       const fixBadge = document.createElement('span');
       fixBadge.className = 'telemetry-badge fixed';
-      fixBadge.textContent = `${telemetry.correctedBits} bit${telemetry.correctedBits > 1 ? 's' : ''} fixed`;
+      const rescueText = telemetry.softRescued > 0 ? ` (${telemetry.softRescued} Chase-2)` : '';
+      fixBadge.textContent = `${telemetry.correctedBits} bit${telemetry.correctedBits > 1 ? 's' : ''} fixed${rescueText}`;
       meta.appendChild(fixBadge);
+    }
+
+    if (telemetry.mrcHeaderUsed) {
+      const mrcBadge = document.createElement('span');
+      mrcBadge.className = 'telemetry-badge';
+      mrcBadge.textContent = 'MRC';
+      meta.appendChild(mrcBadge);
     }
 
     if (telemetry.bps) {

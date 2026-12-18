@@ -1,12 +1,18 @@
 import { TIMING, SYNC_SYMBOLS, getBand, symbolToFreqs } from './config.js';
 
 /**
- * Pure-JS Acoustic Modulator.
- * Generates ear-safe, Tukey-windowed 4x4-FSK waveforms with inter-symbol echo guards
- * and optimized multi-tone crest factor for clear projection on phone speakers.
+ * Pure-JS Acoustic Modulator with Schroeder Low-PAPR Multi-Tone Synthesis.
+ * Maximizes clean RMS speaker energy for weak phone speakers while preserving
+ * smooth Tukey edges so the signal remains gentle and musical for human ears.
  */
 
-const CHANNEL_PHASE_OFFSETS = [0.0, 1.15, 2.51, 4.08];
+// Schroeder phases: phi_k = -pi * k * (k - 1) / N for N = 4 carriers
+const SCHROEDER_PHASES = [
+  0,
+  0,
+  -Math.PI / 2,
+  (-3 * Math.PI) / 2
+];
 
 function applyTukeyWindow(samples, startIdx, activeLength, rampSamples) {
   const r = Math.min(rampSamples, Math.floor(activeLength / 2));
@@ -23,8 +29,8 @@ function applyTukeyWindow(samples, startIdx, activeLength, rampSamples) {
 export function modulatePacket(packetSymbols, options = {}) {
   const sampleRate = options.sampleRate || 48000;
   const bandId = options.bandId || 'musical';
-  // Capped <= 0.85 with soft limiter for ear safety & strong speaker clarity
-  const gain = Math.min(0.85, Math.max(0.05, options.gain ?? 0.58));
+  // High default gain (0.78) with smooth limiter for weak mobile speakers
+  const gain = Math.min(0.95, Math.max(0.05, options.gain ?? 0.78));
   const band = getBand(bandId);
 
   const chirpSamples = Math.round((TIMING.CHIRP_MS / 1000) * sampleRate);
@@ -56,22 +62,22 @@ export function modulatePacket(packetSymbols, options = {}) {
   for (let i = 0; i < chirpSamples; i++) {
     const t = i / sampleRate;
     const phase = 2 * Math.PI * (f0 * t + 0.5 * k * t * t);
-    out[cursor + i] = Math.sin(phase) * 0.68;
+    out[cursor + i] = Math.sin(phase) * 0.76;
   }
   applyTukeyWindow(out, cursor, chirpSamples, Math.round(rampSamples * 2));
   cursor += chirpSamples + gapSamples;
 
-  // 2. Parallel 4x4-FSK Symbols with 5 ms echo guard silence after each symbol
-  const toneScale = 1 / 2.45;
+  // 2. Schroeder-phased 4x4-FSK symbols with 5 ms echo guard
+  const toneScale = 1 / 2.25;
   for (let s = 0; s < fullSymbols.length; s++) {
     const freqs = symbolToFreqs(fullSymbols[s], bandId);
     for (let i = 0; i < activeSymSamples; i++) {
       const t = i / sampleRate;
       let sum = 0;
       for (let c = 0; c < 4; c++) {
-        // Gentle high-frequency pre-emphasis (+15% on upper channels) to counter phone speaker roll-off
-        const tilt = 1 + c * 0.06;
-        sum += Math.sin(2 * Math.PI * freqs[c] * t + CHANNEL_PHASE_OFFSETS[c]) * tilt;
+        // Gentle upper-channel pre-emphasis (+7% per channel) for tiny speakers
+        const tilt = 1 + c * 0.07;
+        sum += Math.sin(2 * Math.PI * freqs[c] * t + SCHROEDER_PHASES[c]) * tilt;
       }
       out[cursor + i] = sum * toneScale;
     }
@@ -79,10 +85,10 @@ export function modulatePacket(packetSymbols, options = {}) {
     cursor += symSamples;
   }
 
-  // 3. Apply ear-safe master gain + smooth tanh soft-clipping ceiling
+  // 3. Apply master gain + smooth tanh soft limiter (zero harsh digital clipping)
   for (let i = 0; i < out.length; i++) {
     const v = out[i] * gain;
-    out[i] = Math.tanh(v * 1.15) * 0.85;
+    out[i] = Math.tanh(v * 1.25) * 0.90;
   }
 
   return {

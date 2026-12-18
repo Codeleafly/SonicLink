@@ -1,27 +1,31 @@
 /**
- * Acoustic Band Configuration & Parallel 4x4-FSK Channel Map.
+ * Acoustic Band Configuration, Gray-Coded 4x4-FSK Map & Schroeder Phase Synthesis.
  *
- * Tuned for real-world phone speakers, microphones, and room reverberation:
- * - Core duration = 25 ms -> fundamental bin spacing = 40 Hz.
- * - Intra-channel spacing = 160 Hz (exact 4x orthogonal multiple).
- * - Inter-channel guard = 240 Hz.
- * - Symbol guard interval = 5 ms silence after fade-out to absorb room echo.
+ * Research enhancements in v0.0.1:
+ * - Gray-coded dibit->tone mapping: adjacent frequency errors cause at most 1 bit flip.
+ * - Schroeder low-PAPR phases: maximizes RMS acoustic power on weak phone speakers.
+ * - Dual-diversity rotated Header + Time-Frequency Bit Interleaving.
  */
 
 export const TIMING = {
   CHIRP_MS: 70,
-  CHIRP_GAP_MS: 45,   // Long enough for chirp room echo to decay before SyncA
+  CHIRP_GAP_MS: 45,   // Lets chirp room echo decay before SyncA
   RAMP_MS: 3,         // 3 ms rise + 3 ms fall
   CORE_MS: 25,        // 25 ms flat analysis window (40 Hz orthogonal bins)
   GUARD_MS: 5,        // 5 ms inter-symbol echo guard
-  SYMBOL_MS: 36,      // 3 + 25 + 3 + 5 = 36 ms total symbol period
+  SYMBOL_MS: 36,      // 36 ms total symbol period
   TAIL_SILENCE_MS: 25
 };
 
 export const SYNC_SYMBOLS = {
-  A: 0x33, // Channels [3, 0, 3, 0]
-  B: 0x99  // Channels [1, 2, 1, 2]
+  A: 0x33,
+  B: 0x99
 };
+
+// Gray code mapping between 2-bit dibit (0..3) and ordered tone index (0..3)
+// 00 -> tone 0, 01 -> tone 1, 11 -> tone 2, 10 -> tone 3
+export const DIBIT_TO_TONE = [0, 1, 3, 2];
+export const TONE_TO_DIBIT = [0, 1, 3, 2];
 
 export const BANDS = {
   musical: {
@@ -57,24 +61,25 @@ export function getBand(bandId) {
 }
 
 /**
- * Maps an 8-bit symbol byte to 4 simultaneous carrier frequencies.
+ * Maps an 8-bit symbol byte to 4 Gray-coded carrier frequencies.
  */
 export function symbolToFreqs(byte, bandId = 'musical') {
   const band = getBand(bandId);
   return [
-    band.channels[0][(byte >> 0) & 0x03],
-    band.channels[1][(byte >> 2) & 0x03],
-    band.channels[2][(byte >> 4) & 0x03],
-    band.channels[3][(byte >> 6) & 0x03]
+    band.channels[0][DIBIT_TO_TONE[(byte >> 0) & 0x03]],
+    band.channels[1][DIBIT_TO_TONE[(byte >> 2) & 0x03]],
+    band.channels[2][DIBIT_TO_TONE[(byte >> 4) & 0x03]],
+    band.channels[3][DIBIT_TO_TONE[(byte >> 6) & 0x03]]
   ];
 }
 
 /**
- * Estimates transmission duration and coded bitrate.
+ * Estimates transmission duration and coded bitrate (accounting for 4-symbol MRC header copy).
  */
 export function estimateTxStats(byteLength) {
-  const rawFrameBytes = byteLength + 3; // len + meta + crc
-  const symbolCount = rawFrameBytes * 2;
+  const headerSymbols = 8; // 4 symbols x 2 diversity copies
+  const payloadAndCrcSymbols = (byteLength + 1) * 2;
+  const symbolCount = headerSymbols + payloadAndCrcSymbols;
   const overheadMs =
     TIMING.CHIRP_MS +
     TIMING.CHIRP_GAP_MS +

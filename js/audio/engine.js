@@ -134,7 +134,7 @@ export class AcousticAudioEngine {
    */
   async transmitSymbols(symbols, options = {}) {
     const ctx = await this.ensureContext();
-    const { bandId = 'musical', gain = 0.58, allowSelfReceive = false } = options;
+    const { bandId = 'musical', gain = 0.78, allowSelfReceive = false } = options;
 
     const modulated = modulatePacket(symbols, {
       sampleRate: ctx.sampleRate,

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#136f85" />
-  <title>SonicLink v0.1 — Offline Sound-Wave Messenger</title>
+  <title>SonicLink v0.0.1 — Offline Sound-Wave Messenger</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./css/tokens.css" />
   <link rel="stylesheet" href="./css/base.css" />
@@ -22,7 +22,7 @@
           </svg>
         </div>
         <div style="min-width:0;">
-          <div class="brand-title">SonicLink <span style="font-weight:500;font-size:0.78rem;opacity:0.75;">v0.1</span></div>
+          <div class="brand-title">SonicLink <span style="font-weight:500;font-size:0.78rem;opacity:0.75;">v0.0.1</span></div>
           <div class="brand-sub" id="header-subtitle">Air-Gapped Acoustic Data Modem</div>
         </div>
       </div>
@@ -110,7 +110,7 @@
             </button>
           </div>
           <div class="composer-subrow">
-            <span id="tx-estimate">Ready · Multi-Tone 4x4-FSK + Hamming(8,4)</span>
+            <span id="tx-estimate">Ready · Gray 4×4-FSK + Interleaver + Chase-2</span>
             <span id="char-count" class="mono">0/140</span>
           </div>
         </div>
@@ -154,6 +154,35 @@
             <div class="metric-tile">
               <span class="metric-label">CRC Packets OK</span>
               <span id="metric-packets" class="metric-value">0</span>
+            </div>
+          </div>
+
+          <div class="canvas-card">
+            <div class="canvas-header">
+              <span>Channel State Information (4 Sub-Carrier SNR)</span>
+              <span class="mono" style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Live CSI</span>
+            </div>
+            <div class="csi-grid" id="csi-grid">
+              <div class="csi-col">
+                <span class="csi-val mono" id="csi-val-0">--</span>
+                <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-0"></div></div>
+                <span class="csi-lbl mono">Ch1</span>
+              </div>
+              <div class="csi-col">
+                <span class="csi-val mono" id="csi-val-1">--</span>
+                <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-1"></div></div>
+                <span class="csi-lbl mono">Ch2</span>
+              </div>
+              <div class="csi-col">
+                <span class="csi-val mono" id="csi-val-2">--</span>
+                <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-2"></div></div>
+                <span class="csi-lbl mono">Ch3</span>
+              </div>
+              <div class="csi-col">
+                <span class="csi-val mono" id="csi-val-3">--</span>
+                <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-3"></div></div>
+                <span class="csi-lbl mono">Ch4</span>
+              </div>
             </div>
           </div>
 
@@ -208,13 +237,13 @@
           </div>
 
           <div class="m3-card">
-            <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">3</span>Scientific Techniques Inside v0.1</h3>
+            <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">3</span>Scientific Research Methods Inside v0.0.1</h3>
             <ul style="margin:6px 0 0 18px;padding:0;font-size:0.84rem;line-height:1.55;color:var(--md-sys-color-on-surface-variant);">
-              <li><strong>4×4-FSK Mini-OFDM:</strong> Plays 4 parallel orthogonal frequencies at once (8 coded bits per 36 ms symbol with a 5 ms echo guard).</li>
-              <li><strong>Hann Window Shaping:</strong> Smoothly fades every pulse in &amp; out to eliminate harsh speaker clicks.</li>
-              <li><strong>Chirp Synchronization:</strong> A 70 ms frequency sweep + 45 ms echo decay gap lets the receiver lock onto exact timing despite room echoes.</li>
-              <li><strong>Hamming(8,4) + CRC-8:</strong> Automatically repairs single-bit noise corruption from exhibition hall chatter.</li>
-              <li><strong>Goertzel + Radix-2 FFT:</strong> Pure-JavaScript DSP math with zero external libraries.</li>
+              <li><strong>Schroeder Low-PAPR Synthesis:</strong> Optimizes tone phase offsets to maximize speaker energy without harsh distortion.</li>
+              <li><strong>Gray-Coded 4×4-FSK + Interleaving:</strong> Adjacent frequency errors flip only 1 bit, and a Time-Frequency Interleaver spreads burst noise across symbols.</li>
+              <li><strong>MRC Diversity Header:</strong> Combines two frequency-rotated header copies using Maximal-Ratio Combining.</li>
+              <li><strong>Chase-2 Soft Hamming(8,4) + CRC-8:</strong> Uses analog Goertzel confidence (LLRs) to rescue 2-bit erasures automatically.</li>
+              <li><strong>Goertzel + Radix-2 FFT + CSI:</strong> Pure-JS DSP tracking per-channel frequency response in real time.</li>
             </ul>
           </div>
 
@@ -268,10 +297,10 @@
 
       <div class="setting-row">
         <div>
-          <div style="font-weight:600;font-size:0.9rem;">Ear-Safe Speaker Volume</div>
-          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Capped safely at 85% soft-limited gain</div>
+          <div style="font-weight:600;font-size:0.9rem;">Speaker Output Boost</div>
+          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Soft-limited up to 95% (78% default for weak speakers)</div>
         </div>
-        <input id="setting-gain" type="range" min="20" max="85" value="58" style="width:120px;" />
+        <input id="setting-gain" type="range" min="25" max="95" value="78" style="width:120px;" />
       </div>
 
       <div class="setting-row">

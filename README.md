@@ -1,4 +1,4 @@
-# SonicLink v0.1
+# SonicLink v0.0.1
 
 **Offline Real-Time Sound-Wave Messenger** — Built from scratch using pure **HTML, CSS, and Modular JavaScript** with zero external libraries.
 
@@ -8,12 +8,14 @@ Designed for the **Sriramik Science Exhibition (28 February 2027)** so visitors 
 
 ## Scientific Features
 
-- **Parallel Multi-Tone 4×4-FSK (Mini-OFDM):** Transmits 4 orthogonal sine frequencies simultaneously per `36 ms` symbol (`8` coded bits/symbol, ~`222 coded bps`) with a `5 ms` inter-symbol echo guard.
+- **Schroeder Low-PAPR Multi-Tone Synthesis:** Optimizes carrier phase offsets to maximize clean RMS output on small phone speakers (`78%` soft-limited default gain).
+- **Gray-Coded 4×4-FSK + Time-Frequency Interleaver:** Adjacent-tone confusion flips only 1 bit, and a bijective interleaver spreads burst noise or speaker frequency notches across codewords.
+- **MRC Diversity Header:** Sends dual channel-rotated header copies and merges their soft LLRs via Maximal-Ratio Combining.
+- **Chase-2 Soft Hamming(8,4) + CRC-8:** Uses analog Goertzel log-likelihood margins to rescue 2-bit erasures automatically.
 - **Ear-Safe Acoustic Modes:**
-  - **Musical Mode (`1.8–4.5 kHz`):** Gentle Hann-windowed polyphonic chimes capped at a safe soft-limited ceiling (`<= 85%` gain).
+  - **Musical Mode (`1.8–4.5 kHz`):** Gentle Tukey-windowed polyphonic chimes (`36 ms` symbol with `5 ms` echo guard).
   - **Near-Silent Mode (`14.8–17.4 kHz`):** High-band comparison mode.
-- **Chirp Synchronization:** `70 ms` upward FM chirp + `45 ms` echo decay gap + dual-symbol (`0x33`, `0x99`) fine peak alignment at ~`1.5 ms` resolution.
-- **Hamming(8,4) SECDED + CRC-8:** Automatically repairs single-bit errors caused by exhibition hall noise and detects double-bit errors.
+- **Chirp Synchronization & CSI:** `70 ms` upward FM chirp + `45 ms` echo decay gap + fine `1.5 ms` alignment + live 4-channel SNR monitoring.
 - **Pure-JS DSP Engine:** Custom Goertzel tone detector + Radix-2 Cooley-Tukey FFT + `AudioWorklet` capture (with `ScriptProcessorNode` fallback) + raw mic constraints (`echoCancellation: false`, `noiseSuppression: false`, `autoGainControl: false`).
 - **True Offline Proof (PWA):** Service Worker caches all modules so visitors can enable **Airplane Mode** after loading and still exchange messages over sound waves.
 - **Material You (M3) Mobile-First UI:** Dynamic seed color themes, light/dark mode, live FFT spectrum, oscilloscope, SNR/throughput telemetry, and a step-by-step **Live Physics Pipeline**.
@@ -43,6 +45,7 @@ SonicLink/
     ├── protocol/
     │   ├── crc8.js
     │   ├── hamming.js
+    │   ├── interleave.js
     │   └── packet.js
     └── ui/
         ├── chat.js

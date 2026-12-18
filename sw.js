@@ -1,4 +1,4 @@
-const CACHE_NAME = 'soniclink-v0.1.1';
+const CACHE_NAME = 'soniclink-cache-r3';
 
 const CORE_ASSETS = [
   './',
@@ -11,6 +11,7 @@ const CORE_ASSETS = [
   './js/app.js',
   './js/protocol/crc8.js',
   './js/protocol/hamming.js',
+  './js/protocol/interleave.js',
   './js/protocol/packet.js',
   './js/dsp/config.js',
   './js/dsp/fft.js',

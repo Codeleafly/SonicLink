@@ -14,7 +14,7 @@ import { showSnackbar, openModal, initModalCloseHandlers, shareCurrentLink } fro
 class SonicLinkApp {
   constructor() {
     this.bandId = localStorage.getItem('soniclink-band') || 'musical';
-    this.gain = Number(localStorage.getItem('soniclink-gain') || 0.58);
+    this.gain = Number(localStorage.getItem('soniclink-gain-v1') || 0.78);
     this.senderId = Number(localStorage.getItem('soniclink-sender-id') || Math.floor(Math.random() * 14) + 1);
     localStorage.setItem('soniclink-sender-id', String(this.senderId));
 
@@ -44,6 +44,7 @@ class SonicLinkApp {
           ? 'var(--md-sys-color-warning)'
           : 'var(--md-sys-color-primary)';
       },
+      onCsiUpdate: (csi) => this.visualizer.updateCsi(csi),
       onSync: () => {
         document.getElementById('lab-rx-state').textContent = 'SYNC LOCKED';
       },
@@ -93,7 +94,7 @@ class SonicLinkApp {
     this.visualizer.start();
 
     this.chatUI.addSystemMessage(
-      'Welcome to SonicLink v0.1! Tap "Start Mic Receiver" to listen, or type a message below to transmit via sound waves.'
+      'Welcome to SonicLink v0.0.1! Tap "Start Mic Receiver" to listen, or type a message below to transmit via sound waves.'
     );
   }
 
@@ -114,7 +115,7 @@ class SonicLinkApp {
         const est = estimateTxStats(bytes);
         txEstimate.textContent = `~${(est.totalMs / 1000).toFixed(2)}s · ${est.codedBps} coded bps · ${est.symbolCount} symbols`;
       } else {
-        txEstimate.textContent = 'Ready · Multi-Tone 4x4-FSK + Hamming(8,4)';
+        txEstimate.textContent = 'Ready · Gray 4×4-FSK + Interleaver + Chase-2';
       }
     });
 
@@ -155,7 +156,7 @@ class SonicLinkApp {
     gainSlider.value = String(Math.round(this.gain * 100));
     gainSlider.addEventListener('input', () => {
       this.gain = Number(gainSlider.value) / 100;
-      localStorage.setItem('soniclink-gain', String(this.gain));
+      localStorage.setItem('soniclink-gain-v1', String(this.gain));
     });
 
     document.querySelectorAll('[data-band-choice]').forEach((btn) => {
@@ -383,6 +384,10 @@ class SonicLinkApp {
     document.getElementById('metric-fixed').textContent = String(this.totalFixedBits);
     document.getElementById('metric-packets').textContent = String(this.packetsOkCount);
 
+    if (pkt.channelSnrDb) {
+      this.visualizer.updateCsi(pkt.channelSnrDb);
+    }
+
     const rebuilt = encodePacket(pkt.text, pkt.senderId, pkt.flags);
     this.visualizer.updatePipeline(buildPipelineInspect(rebuilt, pkt.bandId));
 
@@ -393,6 +398,8 @@ class SonicLinkApp {
         senderLabel: pkt.isSim ? 'DSP Simulator' : `Air Wave #${pkt.senderId}`,
         crcValid: pkt.crcValid,
         correctedBits: pkt.correctedBits,
+        softRescued: pkt.softRescued,
+        mrcHeaderUsed: pkt.mrcHeaderUsed,
         bps: pkt.codedBps,
         snrDb: pkt.snrDb
       }

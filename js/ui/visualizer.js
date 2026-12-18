@@ -49,6 +49,20 @@ export class WaveLabVisualizer {
     this.pipeTonesEl.textContent = info.tones;
   }
 
+  updateCsi(channelSnrDb) {
+    if (!Array.isArray(channelSnrDb)) return;
+    for (let c = 0; c < 4; c++) {
+      const db = channelSnrDb[c] ?? 0;
+      const valEl = document.getElementById(`csi-val-${c}`);
+      const barEl = document.getElementById(`csi-bar-${c}`);
+      if (valEl) valEl.textContent = `${db.toFixed(1)}dB`;
+      if (barEl) {
+        const pct = Math.max(8, Math.min(100, (db / 24) * 100));
+        barEl.style.height = `${pct.toFixed(0)}%`;
+      }
+    }
+  }
+
   start() {
     if (this.rafId) return;
     const loop = () => {
