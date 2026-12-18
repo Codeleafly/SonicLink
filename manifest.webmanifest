@@ -1,0 +1,17 @@
+{
+  "name": "SonicLink — Acoustic Data Messenger",
+  "short_name": "SonicLink",
+  "description": "Offline real-time chat over sound waves using pure Web Audio DSP and Material You design.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6fafb",
+  "theme_color": "#136f85",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='32' fill='%23136f85'/%3E%3Cpath d='M30 64h10l10-26 14 52 14-38 10 12h10' fill='none' stroke='%23ffffff' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

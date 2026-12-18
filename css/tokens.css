@@ -1,0 +1,120 @@
+/* Material Design 3 (Material You) Design Tokens & Dynamic Theme Variables */
+:root {
+  /* Dynamic Seed-Driven Tonal Palette (Default: Acoustic Teal) */
+  --md-seed-h: 192;
+  --md-seed-s: 78%;
+
+  /* Light Theme Surface & Content Tokens */
+  --md-sys-color-primary: hsl(var(--md-seed-h), var(--md-seed-s), 34%);
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: hsl(var(--md-seed-h), 72%, 88%);
+  --md-sys-color-on-primary-container: hsl(var(--md-seed-h), 85%, 14%);
+
+  --md-sys-color-secondary: hsl(calc(var(--md-seed-h) + 28), 32%, 40%);
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: hsl(calc(var(--md-seed-h) + 28), 44%, 90%);
+  --md-sys-color-on-secondary-container: hsl(calc(var(--md-seed-h) + 28), 55%, 16%);
+
+  --md-sys-color-tertiary: hsl(calc(var(--md-seed-h) + 75), 52%, 42%);
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: hsl(calc(var(--md-seed-h) + 75), 72%, 90%);
+  --md-sys-color-on-tertiary-container: hsl(calc(var(--md-seed-h) + 75), 68%, 16%);
+
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+
+  --md-sys-color-success: #146c2e;
+  --md-sys-color-success-container: #c4eed0;
+  --md-sys-color-on-success-container: #072711;
+
+  --md-sys-color-warning: #8a5100;
+  --md-sys-color-warning-container: #ffddb3;
+  --md-sys-color-on-warning-container: #2c1700;
+
+  --md-sys-color-background: hsl(var(--md-seed-h), 24%, 98%);
+  --md-sys-color-on-background: #171c1e;
+
+  --md-sys-color-surface: hsl(var(--md-seed-h), 24%, 98%);
+  --md-sys-color-surface-dim: hsl(var(--md-seed-h), 16%, 91%);
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: hsl(var(--md-seed-h), 22%, 96%);
+  --md-sys-color-surface-container: hsl(var(--md-seed-h), 20%, 94%);
+  --md-sys-color-surface-container-high: hsl(var(--md-seed-h), 18%, 91%);
+  --md-sys-color-surface-container-highest: hsl(var(--md-seed-h), 16%, 88%);
+  --md-sys-color-on-surface: #171c1e;
+  --md-sys-color-on-surface-variant: #40484b;
+  --md-sys-color-outline: #70787c;
+  --md-sys-color-outline-variant: #bfc8cc;
+
+  /* Typography */
+  --md-font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --md-font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* Shape Scale */
+  --md-shape-xs: 6px;
+  --md-shape-sm: 10px;
+  --md-shape-md: 16px;
+  --md-shape-lg: 24px;
+  --md-shape-xl: 28px;
+  --md-shape-full: 9999px;
+
+  /* Elevation Shadows */
+  --md-elev-1: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05);
+  --md-elev-2: 0 3px 8px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --md-elev-3: 0 8px 24px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+
+  /* Motion */
+  --md-motion-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+  --md-motion-standard: 260ms cubic-bezier(0.2, 0, 0, 1);
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --md-sys-color-primary: hsl(var(--md-seed-h), 82%, 74%);
+  --md-sys-color-on-primary: hsl(var(--md-seed-h), 88%, 16%);
+  --md-sys-color-primary-container: hsl(var(--md-seed-h), 64%, 25%);
+  --md-sys-color-on-primary-container: hsl(var(--md-seed-h), 85%, 90%);
+
+  --md-sys-color-secondary: hsl(calc(var(--md-seed-h) + 28), 42%, 76%);
+  --md-sys-color-on-secondary: hsl(calc(var(--md-seed-h) + 28), 50%, 18%);
+  --md-sys-color-secondary-container: hsl(calc(var(--md-seed-h) + 28), 38%, 27%);
+  --md-sys-color-on-secondary-container: hsl(calc(var(--md-seed-h) + 28), 54%, 90%);
+
+  --md-sys-color-tertiary: hsl(calc(var(--md-seed-h) + 75), 68%, 76%);
+  --md-sys-color-on-tertiary: hsl(calc(var(--md-seed-h) + 75), 72%, 18%);
+  --md-sys-color-tertiary-container: hsl(calc(var(--md-seed-h) + 75), 52%, 27%);
+  --md-sys-color-on-tertiary-container: hsl(calc(var(--md-seed-h) + 75), 76%, 90%);
+
+  --md-sys-color-error: #ffb4ab;
+  --md-sys-color-on-error: #690005;
+  --md-sys-color-error-container: #93000a;
+  --md-sys-color-on-error-container: #ffdad6;
+
+  --md-sys-color-success: #6dd58c;
+  --md-sys-color-success-container: #0f5223;
+  --md-sys-color-on-success-container: #c4eed0;
+
+  --md-sys-color-warning: #ffb95c;
+  --md-sys-color-warning-container: #683d00;
+  --md-sys-color-on-warning-container: #ffddb3;
+
+  --md-sys-color-background: hsl(var(--md-seed-h), 16%, 9%);
+  --md-sys-color-on-background: #e1e3e5;
+
+  --md-sys-color-surface: hsl(var(--md-seed-h), 16%, 9%);
+  --md-sys-color-surface-dim: hsl(var(--md-seed-h), 14%, 7%);
+  --md-sys-color-surface-container-lowest: hsl(var(--md-seed-h), 18%, 6%);
+  --md-sys-color-surface-container-low: hsl(var(--md-seed-h), 16%, 11%);
+  --md-sys-color-surface-container: hsl(var(--md-seed-h), 15%, 13%);
+  --md-sys-color-surface-container-high: hsl(var(--md-seed-h), 14%, 17%);
+  --md-sys-color-surface-container-highest: hsl(var(--md-seed-h), 14%, 21%);
+  --md-sys-color-on-surface: #e1e3e5;
+  --md-sys-color-on-surface-variant: #bfc8cc;
+  --md-sys-color-outline: #899296;
+  --md-sys-color-outline-variant: #40484b;
+
+  color-scheme: dark;
+}

@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#136f85" />
+  <title>SonicLink v0.1 — Offline Sound-Wave Messenger</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top App Bar -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12h3l3-7 4 14 4-10 3 3h3" />
+          </svg>
+        </div>
+        <div style="min-width:0;">
+          <div class="brand-title">SonicLink <span style="font-weight:500;font-size:0.78rem;opacity:0.75;">v0.1</span></div>
+          <div class="brand-sub" id="header-subtitle">Air-Gapped Acoustic Data Modem</div>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <div class="segmented-group desktop-tabs" role="tablist" aria-label="Right Panel View">
+          <button class="segmented-btn active" data-desktop-tab="lab" type="button">Wave Lab</button>
+          <button class="segmented-btn" data-desktop-tab="guide" type="button">Physics Guide</button>
+        </div>
+        <button id="btn-share-link" class="icon-btn" type="button" title="Copy Share Link for Parent Demo" aria-label="Share Link">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="5" r="3"/>
+            <circle cx="6" cy="12" r="3"/>
+            <circle cx="18" cy="19" r="3"/>
+            <path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/>
+          </svg>
+        </button>
+        <button id="btn-theme-toggle" class="icon-btn" type="button" title="Toggle Light/Dark Theme" aria-label="Toggle Light/Dark Theme">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+        <button id="btn-settings" class="icon-btn" type="button" title="Modem & Theme Settings" aria-label="Settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Live Status & Control Strip -->
+    <div class="status-strip">
+      <button id="chip-mic" class="chip" type="button">
+        <span class="status-dot" id="dot-mic"></span>
+        <span id="label-mic">Start Mic Receiver</span>
+      </button>
+      <button id="chip-band" class="chip selected" type="button" title="Switch acoustic frequency band">
+        <span id="label-band">Musical (1.8–4.4 kHz)</span>
+      </button>
+      <button id="chip-self-test" class="chip" type="button" title="Run acoustic or digital loopback self-test">
+        Loopback Test
+      </button>
+      <span id="chip-offline" class="chip success" style="display:none;">
+        Offline Ready
+      </span>
+      <span id="chip-network" class="chip" title="Live network connection indicator">
+        Checking...
+      </span>
+    </div>
+
+    <!-- Main Adaptive Content -->
+    <main class="main-content">
+      <!-- Panel 1: Chat -->
+      <section id="panel-chat" class="view-panel active" aria-label="Acoustic Chat">
+        <div class="chat-banner" id="parent-banner">
+          <div>
+            <strong>Live Sound Link:</strong> Speaker sends waves, microphone decodes them. No Wi-Fi or Bluetooth needed!
+          </div>
+          <button id="btn-banner-share" class="btn btn-tonal" style="min-height:32px;padding:0 12px;font-size:0.76rem;" type="button">
+            Share Link
+          </button>
+        </div>
+
+        <div id="chat-feed" class="chat-feed" role="log" aria-live="polite"></div>
+
+        <!-- Quick Exhibition Demo Presets -->
+        <div class="preset-row" aria-label="Quick exhibition presets">
+          <button class="chip preset-chip" data-text="Hello Parents! Data travels in sound waves!" type="button">Hello Parents!</button>
+          <button class="chip preset-chip" data-text="Physics in action: 01001000!" type="button">Physics Demo</button>
+          <button class="chip preset-chip" data-text="Try blocking the speaker with your hand!" type="button">Wave Block Test</button>
+          <button class="chip preset-chip" data-text="Zero Wi-Fi. Pure Sound! 🔊" type="button">Zero Wi-Fi 🔊</button>
+        </div>
+
+        <!-- Message Composer -->
+        <div class="composer-wrap">
+          <div class="composer-box">
+            <textarea id="msg-input" class="composer-input" rows="1" maxlength="140" placeholder="Type a message to transmit via sound..."></textarea>
+            <button id="btn-send" class="btn btn-filled" style="min-height:40px;padding:0 16px;" type="button">
+              <span>Send</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
+              </svg>
+            </button>
+          </div>
+          <div class="composer-subrow">
+            <span id="tx-estimate">Ready · Multi-Tone 4x4-FSK + Hamming(8,4)</span>
+            <span id="char-count" class="mono">0/140</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 2: Wave Lab (Real-Time Physics Visualizer) -->
+      <section id="panel-lab" class="view-panel desktop-right-active" aria-label="Wave Lab Visualizer">
+        <div class="scroll-panel">
+          <div class="canvas-card">
+            <div class="canvas-header">
+              <span>Frequency Spectrum (FFT) &amp; Carrier Channels</span>
+              <span id="lab-band-tag" class="mono" style="color:var(--md-sys-color-primary);">1.8–4.4 kHz</span>
+            </div>
+            <canvas id="canvas-spectrum" class="lab-canvas"></canvas>
+          </div>
+
+          <div class="canvas-card">
+            <div class="canvas-header">
+              <span>Live Air-Wave Oscilloscope</span>
+              <span id="lab-rx-state" class="mono" style="color:var(--md-sys-color-on-surface-variant);">MIC OFF</span>
+            </div>
+            <canvas id="canvas-wave" class="lab-canvas" style="height:110px;"></canvas>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric-tile">
+              <span class="metric-label">Signal / Noise (SNR)</span>
+              <span id="metric-snr" class="metric-value">-- dB</span>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label">Throughput</span>
+              <span id="metric-bps" class="metric-value">-- bps</span>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label">Auto-Fixed Bits</span>
+              <span id="metric-fixed" class="metric-value">0</span>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label">CRC Packets OK</span>
+              <span id="metric-packets" class="metric-value">0</span>
+            </div>
+          </div>
+
+          <div class="pipeline-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:0.9rem;">Live Physics Pipeline</strong>
+              <span style="font-size:0.74rem;color:var(--md-sys-color-on-surface-variant);">How text becomes sound</span>
+            </div>
+            <div class="pipeline-step">
+              <strong>1. Text (UTF-8 Bytes)</strong>
+              <div id="pipe-text" class="pipeline-code">Send or receive a message to inspect its live physical encoding.</div>
+            </div>
+            <div class="pipeline-step">
+              <strong>2. Binary Bits (8-bit ASCII / UTF-8)</strong>
+              <div id="pipe-binary" class="pipeline-code">--</div>
+            </div>
+            <div class="pipeline-step">
+              <strong>3. Hamming(8,4) Error-Protected Frames + CRC-8</strong>
+              <div id="pipe-hamming" class="pipeline-code">--</div>
+            </div>
+            <div class="pipeline-step">
+              <strong>4. Parallel Sound Frequencies (4 Simultaneous Tones)</strong>
+              <div id="pipe-tones" class="pipeline-code">--</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 3: Physics Guide (For Parents & Exhibition Judges) -->
+      <section id="panel-guide" class="view-panel" aria-label="Science Exhibition Physics Guide">
+        <div class="scroll-panel">
+          <div class="guide-hero">
+            <h2 style="font-size:1.15rem;margin-bottom:6px;">How Data Travels Through Air</h2>
+            <p style="font-size:0.86rem;line-height:1.45;opacity:0.92;">
+              Wi-Fi and fiber-optic cables use invisible radio or ultra-fast light pulses that humans cannot perceive.
+              <strong>SonicLink slows down the same physics into gentle sound waves</strong> so you can literally hear, block, and watch binary data travel across air!
+            </p>
+          </div>
+
+          <div class="m3-card">
+            <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">1</span>Try the "Wave Block" Experiment</h3>
+            <p style="font-size:0.84rem;line-height:1.48;color:var(--md-sys-color-on-surface-variant);">
+              Tap <strong>Send</strong> on one phone while the exhibition screen listens. Hold a notebook or your hand tightly over the speaker — watch the <strong>SNR meter drop</strong> in Wave Lab! Sound is a physical pressure wave, not magic.
+            </p>
+          </div>
+
+          <div class="m3-card">
+            <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">2</span>Try "Airplane Mode" Offline Proof</h3>
+            <p style="font-size:0.84rem;line-height:1.48;color:var(--md-sys-color-on-surface-variant);">
+              Open the SonicLink URL on your phone. Once loaded, turn on <strong>Airplane Mode</strong> (Wi-Fi &amp; Mobile Data OFF), type a message, and tap Send. The receiving device still decodes every letter purely from air vibrations!
+            </p>
+          </div>
+
+          <div class="m3-card">
+            <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">3</span>Scientific Techniques Inside v0.1</h3>
+            <ul style="margin:6px 0 0 18px;padding:0;font-size:0.84rem;line-height:1.55;color:var(--md-sys-color-on-surface-variant);">
+              <li><strong>4×4-FSK Mini-OFDM:</strong> Plays 4 parallel orthogonal frequencies at once (8 coded bits per 26 ms symbol).</li>
+              <li><strong>Hann Window Shaping:</strong> Smoothly fades every pulse in &amp; out to eliminate harsh speaker clicks.</li>
+              <li><strong>Chirp Synchronization:</strong> A 70 ms frequency sweep lets the receiver lock onto exact timing despite room echoes.</li>
+              <li><strong>Hamming(8,4) + CRC-8:</strong> Automatically repairs single-bit noise corruption from exhibition hall chatter.</li>
+              <li><strong>Goertzel + Radix-2 FFT:</strong> Pure-JavaScript DSP math with zero external libraries.</li>
+            </ul>
+          </div>
+
+          <div class="m3-card-tonal">
+            <strong style="font-size:0.86rem;">Presented for Sriramik Science Exhibition · 28 February 2027</strong>
+            <p style="font-size:0.8rem;margin-top:4px;opacity:0.9;">
+              Built from scratch in pure HTML, CSS, and Modular JavaScript (Web Audio API + AudioWorklet).
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Main Navigation">
+      <button class="nav-item active" data-nav="chat" type="button">
+        <span class="nav-pill">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+        </span>
+        <span>Chat</span>
+      </button>
+      <button class="nav-item" data-nav="lab" type="button">
+        <span class="nav-pill">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12h3l3-8 4 16 3-10 2 2h3"/>
+          </svg>
+        </span>
+        <span>Wave Lab</span>
+      </button>
+      <button class="nav-item" data-nav="guide" type="button">
+        <span class="nav-pill">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M12 16v-4M12 8h.01"/>
+          </svg>
+        </span>
+        <span>Physics</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Settings & Calibration Modal -->
+  <div id="modal-settings" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-dialog">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 id="settings-title" style="font-size:1.1rem;">Modem &amp; Material You Settings</h2>
+        <button class="icon-btn" data-close-modal="modal-settings" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div style="font-weight:600;font-size:0.9rem;">Ear-Safe Speaker Volume</div>
+          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Capped safely at 70% max gain</div>
+        </div>
+        <input id="setting-gain" type="range" min="15" max="70" value="42" style="width:120px;" />
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div style="font-weight:600;font-size:0.9rem;">Acoustic Band</div>
+          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Musical (reliable) vs Near-Silent</div>
+        </div>
+        <div class="segmented-group">
+          <button class="segmented-btn active" data-band-choice="musical" type="button">Musical</button>
+          <button class="segmented-btn" data-band-choice="silent" type="button">Silent</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div style="font-weight:600;font-size:0.9rem;">Half-Duplex Echo Guard</div>
+          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Ignore own speaker while transmitting</div>
+        </div>
+        <label class="m3-switch">
+          <input id="setting-echo-guard" type="checkbox" checked />
+          <span class="m3-switch-track"></span>
+        </label>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div style="font-weight:600;font-size:0.9rem;">Recalibrate Hall Noise Floor</div>
+          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Reset adaptive room noise baseline</div>
+        </div>
+        <button id="btn-calibrate" class="btn btn-tonal" style="min-height:34px;padding:0 14px;font-size:0.8rem;" type="button">Calibrate</button>
+      </div>
+
+      <div style="padding-top:12px;">
+        <div style="font-weight:600;font-size:0.9rem;margin-bottom:8px;">Material You Dynamic Color</div>
+        <div class="seed-swatches" id="seed-swatches">
+          <button class="swatch-btn active" data-hue="192" style="background:hsl(192,78%,40%);" title="Acoustic Teal" type="button"></button>
+          <button class="swatch-btn" data-hue="245" style="background:hsl(245,75%,55%);" title="Electric Indigo" type="button"></button>
+          <button class="swatch-btn" data-hue="148" style="background:hsl(148,65%,36%);" title="Science Sage" type="button"></button>
+          <button class="swatch-btn" data-hue="14" style="background:hsl(14,78%,52%);" title="Terracotta Coral" type="button"></button>
+          <button class="swatch-btn" data-hue="285" style="background:hsl(285,68%,50%);" title="Prism Violet" type="button"></button>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;margin-top:16px;">
+        <button class="btn btn-filled" data-close-modal="modal-settings" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="snackbar" class="snackbar" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

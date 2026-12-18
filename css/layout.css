@@ -1,0 +1,380 @@
+/* Mobile-First Adaptive Layout Shell */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  background-color: var(--md-sys-color-background);
+}
+
+/* Top App Bar */
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background-color: var(--md-sys-color-surface-container-low);
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  flex-shrink: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.brand-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--md-shape-md);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.brand-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+.brand-sub {
+  font-size: 0.72rem;
+  color: var(--md-sys-color-on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Status Strip */
+.status-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  overflow-x: auto;
+  background-color: var(--md-sys-color-surface);
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+.status-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* Main Content Area */
+.main-content {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  overflow: hidden;
+}
+
+.view-panel {
+  display: none;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.view-panel.active {
+  display: flex;
+}
+
+/* Chat Panel */
+.chat-banner {
+  margin: 10px 12px 0;
+  padding: 10px 14px;
+  border-radius: var(--md-shape-md);
+  background-color: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.82rem;
+  flex-shrink: 0;
+}
+
+.chat-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.preset-row {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+.preset-row::-webkit-scrollbar {
+  display: none;
+}
+
+.composer-wrap {
+  padding: 8px 12px 12px;
+  background-color: var(--md-sys-color-surface-container-low);
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  flex-shrink: 0;
+}
+
+.composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  background-color: var(--md-sys-color-surface-container-high);
+  border-radius: 26px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+.composer-box:focus-within {
+  border-color: var(--md-sys-color-primary);
+}
+.composer-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  resize: none;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  max-height: 96px;
+  padding: 7px 0;
+  outline: none;
+}
+.composer-subrow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px 0;
+  font-size: 0.72rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* Wave Lab & Guide Scroll Containers */
+.scroll-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.canvas-card {
+  position: relative;
+  background-color: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-lg);
+  padding: 12px;
+}
+.canvas-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.lab-canvas {
+  width: 100%;
+  height: 145px;
+  display: block;
+  border-radius: var(--md-shape-sm);
+  background-color: var(--md-sys-color-surface-container-low);
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.metric-tile {
+  background-color: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.metric-label {
+  font-size: 0.72rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.metric-value {
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-family: var(--md-font-mono);
+}
+
+.pipeline-box {
+  background-color: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pipeline-step {
+  background-color: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-sm);
+  padding: 8px 10px;
+  font-size: 0.78rem;
+}
+.pipeline-step strong {
+  display: block;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--md-sys-color-primary);
+  margin-bottom: 4px;
+}
+.pipeline-code {
+  font-family: var(--md-font-mono);
+  word-break: break-all;
+  line-height: 1.45;
+}
+
+/* Bottom Navigation (Mobile) */
+.bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background-color: var(--md-sys-color-surface-container);
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+  flex-shrink: 0;
+}
+.nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.nav-pill {
+  width: 56px;
+  height: 28px;
+  border-radius: var(--md-shape-full);
+  display: grid;
+  place-items: center;
+  transition: background-color var(--md-motion-fast), color var(--md-motion-fast);
+}
+.nav-item.active {
+  color: var(--md-sys-color-on-surface);
+}
+.nav-item.active .nav-pill {
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* Physics Guide Cards */
+.guide-hero {
+  background: linear-gradient(135deg, var(--md-sys-color-primary-container), var(--md-sys-color-tertiary-container));
+  color: var(--md-sys-color-on-primary-container);
+  border-radius: var(--md-shape-xl);
+  padding: 18px;
+}
+.guide-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background-color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-right: 6px;
+}
+
+/* Desktop / Tablet Split View */
+@media (min-width: 900px) {
+  .main-content {
+    grid-template-columns: 1.05fr 0.95fr;
+  }
+
+  #panel-chat {
+    display: flex !important;
+    border-right: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  /* On wide screens, show either Wave Lab or Physics Guide on the right pane */
+  #panel-lab.desktop-right-active,
+  #panel-guide.desktop-right-active {
+    display: flex !important;
+  }
+
+  .bottom-nav {
+    display: none;
+  }
+
+  .desktop-tabs {
+    display: inline-flex !important;
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .snackbar {
+    bottom: 24px;
+  }
+}
+
+.desktop-tabs {
+  display: none;
+}
+
+/* Settings Modal Helpers */
+.seed-swatches {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.swatch-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transition: transform var(--md-motion-fast);
+}
+.swatch-btn.active {
+  border-color: var(--md-sys-color-on-surface);
+  transform: scale(1.12);
+}
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.setting-row:last-child {
+  border-bottom: none;
+}
