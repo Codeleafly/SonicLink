@@ -14,7 +14,7 @@ import { showSnackbar, openModal, initModalCloseHandlers, shareCurrentLink } fro
 class SonicLinkApp {
   constructor() {
     this.bandId = localStorage.getItem('soniclink-band') || 'musical';
-    this.gain = Number(localStorage.getItem('soniclink-gain-v1') || 0.78);
+    this.gain = Number(localStorage.getItem('soniclink-gain-v2') || 0.62);
     this.senderId = Number(localStorage.getItem('soniclink-sender-id') || Math.floor(Math.random() * 14) + 1);
     localStorage.setItem('soniclink-sender-id', String(this.senderId));
 
@@ -156,7 +156,7 @@ class SonicLinkApp {
     gainSlider.value = String(Math.round(this.gain * 100));
     gainSlider.addEventListener('input', () => {
       this.gain = Number(gainSlider.value) / 100;
-      localStorage.setItem('soniclink-gain-v1', String(this.gain));
+      localStorage.setItem('soniclink-gain-v2', String(this.gain));
     });
 
     document.querySelectorAll('[data-band-choice]').forEach((btn) => {

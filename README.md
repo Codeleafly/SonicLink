@@ -8,7 +8,7 @@ Designed for the **Sriramik Science Exhibition (28 February 2027)** so visitors 
 
 ## Scientific Features
 
-- **Schroeder Low-PAPR Multi-Tone Synthesis:** Optimizes carrier phase offsets to maximize clean RMS output on small phone speakers (`78%` soft-limited default gain).
+- **Schroeder Low-PAPR Multi-Tone Synthesis:** Optimizes carrier phase offsets with pure linear per-symbol peak normalization (`62%` default, zero intermodulation distortion).
 - **Gray-Coded 4×4-FSK + Time-Frequency Interleaver:** Adjacent-tone confusion flips only 1 bit, and a bijective interleaver spreads burst noise or speaker frequency notches across codewords.
 - **MRC Diversity Header:** Sends dual channel-rotated header copies and merges their soft LLRs via Maximal-Ratio Combining.
 - **Chase-2 Soft Hamming(8,4) + CRC-8:** Uses analog Goertzel log-likelihood margins to rescue 2-bit erasures automatically.
