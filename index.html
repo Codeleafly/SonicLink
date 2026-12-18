@@ -62,7 +62,7 @@
         <span id="label-mic">Start Mic Receiver</span>
       </button>
       <button id="chip-band" class="chip selected" type="button" title="Switch acoustic frequency band">
-        <span id="label-band">Musical (1.8–4.4 kHz)</span>
+        <span id="label-band">Musical (1.8–4.5 kHz)</span>
       </button>
       <button id="chip-self-test" class="chip" type="button" title="Run acoustic or digital loopback self-test">
         Loopback Test
@@ -122,7 +122,7 @@
           <div class="canvas-card">
             <div class="canvas-header">
               <span>Frequency Spectrum (FFT) &amp; Carrier Channels</span>
-              <span id="lab-band-tag" class="mono" style="color:var(--md-sys-color-primary);">1.8–4.4 kHz</span>
+              <span id="lab-band-tag" class="mono" style="color:var(--md-sys-color-primary);">1.8–4.5 kHz</span>
             </div>
             <canvas id="canvas-spectrum" class="lab-canvas"></canvas>
           </div>
@@ -130,7 +130,10 @@
           <div class="canvas-card">
             <div class="canvas-header">
               <span>Live Air-Wave Oscilloscope</span>
-              <span id="lab-rx-state" class="mono" style="color:var(--md-sys-color-on-surface-variant);">MIC OFF</span>
+              <span style="display:flex;gap:10px;align-items:center;">
+                <span id="lab-mic-level" class="mono" style="font-size:0.74rem;color:var(--md-sys-color-on-surface-variant);">-- dBFS</span>
+                <span id="lab-rx-state" class="mono" style="color:var(--md-sys-color-on-surface-variant);">MIC OFF</span>
+              </span>
             </div>
             <canvas id="canvas-wave" class="lab-canvas" style="height:110px;"></canvas>
           </div>
@@ -207,9 +210,9 @@
           <div class="m3-card">
             <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">3</span>Scientific Techniques Inside v0.1</h3>
             <ul style="margin:6px 0 0 18px;padding:0;font-size:0.84rem;line-height:1.55;color:var(--md-sys-color-on-surface-variant);">
-              <li><strong>4×4-FSK Mini-OFDM:</strong> Plays 4 parallel orthogonal frequencies at once (8 coded bits per 26 ms symbol).</li>
+              <li><strong>4×4-FSK Mini-OFDM:</strong> Plays 4 parallel orthogonal frequencies at once (8 coded bits per 36 ms symbol with a 5 ms echo guard).</li>
               <li><strong>Hann Window Shaping:</strong> Smoothly fades every pulse in &amp; out to eliminate harsh speaker clicks.</li>
-              <li><strong>Chirp Synchronization:</strong> A 70 ms frequency sweep lets the receiver lock onto exact timing despite room echoes.</li>
+              <li><strong>Chirp Synchronization:</strong> A 70 ms frequency sweep + 45 ms echo decay gap lets the receiver lock onto exact timing despite room echoes.</li>
               <li><strong>Hamming(8,4) + CRC-8:</strong> Automatically repairs single-bit noise corruption from exhibition hall chatter.</li>
               <li><strong>Goertzel + Radix-2 FFT:</strong> Pure-JavaScript DSP math with zero external libraries.</li>
             </ul>
@@ -266,9 +269,9 @@
       <div class="setting-row">
         <div>
           <div style="font-weight:600;font-size:0.9rem;">Ear-Safe Speaker Volume</div>
-          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Capped safely at 70% max gain</div>
+          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Capped safely at 85% soft-limited gain</div>
         </div>
-        <input id="setting-gain" type="range" min="15" max="70" value="42" style="width:120px;" />
+        <input id="setting-gain" type="range" min="20" max="85" value="58" style="width:120px;" />
       </div>
 
       <div class="setting-row">

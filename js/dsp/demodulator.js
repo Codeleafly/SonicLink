@@ -3,9 +3,13 @@ import { computeGoertzelPower } from './fft.js';
 import { decodeRawByte, decodePacketSymbols, MAX_PAYLOAD_BYTES } from '../protocol/packet.js';
 
 /**
- * Stateful Streaming Acoustic Demodulator.
- * Features adaptive room noise-floor tracking, Goertzel multi-tone detection,
- * fine-grained SyncA/SyncB peak alignment, and Hamming(8,4) + CRC-8 decoding.
+ * Stateful Streaming Acoustic Demodulator (v0.1.1 Hardened for Weak Mics & Room Echo).
+ *
+ * Key resilience features:
+ * - 1-pole 400 Hz high-pass filter removes DC offset, breathing, and 50/60 Hz hum.
+ * - Asymmetric quiet-baseline noise floor (never spikes during wakeup chirp).
+ * - Tolerant 3-of-4 SyncA trigger + joint SyncA/SyncB fine alignment with cross-rejection.
+ * - Safe header-abort recovery (never skips past the real packet on false triggers).
  */
 export class AcousticDemodulator {
   constructor(options = {}) {
@@ -15,6 +19,7 @@ export class AcousticDemodulator {
     this.onSync = options.onSync || (() => {});
     this.onProgress = options.onProgress || (() => {});
     this.onError = options.onError || (() => {});
+    this.onInputLevel = options.onInputLevel || (() => {});
 
     this._configureTiming();
     this.reset();
@@ -38,32 +43,62 @@ export class AcousticDemodulator {
   _configureTiming() {
     this.symSamples = Math.round((TIMING.SYMBOL_MS / 1000) * this.sampleRate);
     this.coreSamples = Math.round((TIMING.CORE_MS / 1000) * this.sampleRate);
-    this.hopSamples = Math.max(64, Math.round(0.004 * this.sampleRate)); // ~4 ms hop
-    this.fineStep = Math.max(16, Math.round(0.0015 * this.sampleRate)); // ~1.5 ms alignment
+    this.hopSamples = Math.max(64, Math.round(0.004 * this.sampleRate)); // ~4 ms scan hop
+    this.fineStep = Math.max(16, Math.round(0.0015 * this.sampleRate)); // ~1.5 ms peak alignment
+
+    // 1-pole High-Pass Filter (~400 Hz cutoff) to eliminate low-end rumble & DC offset
+    const rc = 1 / (2 * Math.PI * 400);
+    const dt = 1 / this.sampleRate;
+    this.hpfAlpha = rc / (rc + dt);
   }
 
   reset() {
     this.buffer = new Float32Array(0);
     this.state = 'IDLE'; // IDLE | HEADER | PAYLOAD
     this.scanCursor = 0;
+    this.triggerCursor = 0;
     this.nextSymStart = 0;
     this.decodedSymbols = [];
     this.expectedTotalSymbols = 0;
-    this.noiseFloor = 1e-7;
+    this.noiseFloor = 1e-8;
     this.snrSamples = [];
-    this.syncTimestamp = 0;
+    this.hpfPrevX = 0;
+    this.hpfPrevY = 0;
   }
 
   resetNoiseFloor() {
-    this.noiseFloor = 1e-7;
+    this.noiseFloor = 1e-8;
   }
 
   pushSamples(chunk) {
     if (!chunk || chunk.length === 0) return;
 
-    const merged = new Float32Array(this.buffer.length + chunk.length);
+    // Apply 400 Hz High-Pass Filter + measure input RMS for Mic Diagnostics
+    const filtered = new Float32Array(chunk.length);
+    const a = this.hpfAlpha;
+    let prevX = this.hpfPrevX;
+    let prevY = this.hpfPrevY;
+    let sumSq = 0;
+
+    for (let i = 0; i < chunk.length; i++) {
+      const x = chunk[i];
+      const y = a * (prevY + x - prevX);
+      prevX = x;
+      prevY = y;
+      filtered[i] = y;
+      sumSq += y * y;
+    }
+
+    this.hpfPrevX = prevX;
+    this.hpfPrevY = prevY;
+
+    const rms = Math.sqrt(sumSq / chunk.length);
+    const dbfs = 20 * Math.log10(Math.max(1e-5, rms));
+    this.onInputLevel(dbfs);
+
+    const merged = new Float32Array(this.buffer.length + filtered.length);
     merged.set(this.buffer, 0);
-    merged.set(chunk, this.buffer.length);
+    merged.set(filtered, this.buffer.length);
     this.buffer = merged;
 
     this._process();
@@ -72,7 +107,6 @@ export class AcousticDemodulator {
 
   _analyzeWindow(startIdx) {
     const band = getBand(this.bandId);
-    const powers = [];
     let symbolByte = 0;
     let sigSum = 0;
     let noiseSum = 0;
@@ -83,7 +117,6 @@ export class AcousticDemodulator {
       let bestIdx = 0;
       let bestPow = -1;
       let chSum = 0;
-      const chPows = [0, 0, 0, 0];
 
       for (let f = 0; f < 4; f++) {
         const p = computeGoertzelPower(
@@ -93,7 +126,6 @@ export class AcousticDemodulator {
           chFreqs[f],
           this.sampleRate
         );
-        chPows[f] = p;
         chSum += p;
         if (p > bestPow) {
           bestPow = p;
@@ -101,24 +133,22 @@ export class AcousticDemodulator {
         }
       }
 
-      const avgOther = Math.max(1e-12, (chSum - bestPow) / 3);
-      if (bestPow > avgOther * 2.0) {
+      const avgOther = Math.max(1e-13, (chSum - bestPow) / 3);
+      if (bestPow > avgOther * 1.65) {
         matchedPeakCount++;
       }
 
       sigSum += bestPow;
       noiseSum += avgOther;
       symbolByte |= (bestIdx & 0x03) << (c * 2);
-      powers.push(chPows);
     }
 
     const avgSig = sigSum / 4;
-    const avgNoise = Math.max(1e-12, noiseSum / 4);
+    const avgNoise = Math.max(1e-13, noiseSum / 4);
     const snrLinear = avgSig / Math.max(avgNoise, this.noiseFloor);
 
     return {
       symbolByte,
-      powers,
       avgSig,
       avgNoise,
       snrLinear,
@@ -149,12 +179,12 @@ export class AcousticDemodulator {
         else otherSum += p;
       }
 
-      const avgOther = Math.max(1e-12, otherSum / 3);
-      const ratio = targetPow / Math.max(avgOther, this.noiseFloor * 0.5);
-      if (targetPow > avgOther * 2.0 && targetPow > this.noiseFloor * 2.5) {
+      const avgOther = Math.max(1e-13, otherSum / 3);
+      const ratio = targetPow / Math.max(avgOther, this.noiseFloor * 0.4);
+      if (targetPow > avgOther * 1.6 && targetPow > this.noiseFloor * 1.6) {
         hits++;
       }
-      score += Math.min(ratio, 30);
+      score += Math.min(ratio, 35);
     }
 
     return { score, hits };
@@ -166,16 +196,11 @@ export class AcousticDemodulator {
         const needed = this.scanCursor + this.symSamples + this.coreSamples;
         if (this.buffer.length < needed) break;
 
-        const wA = this._analyzeWindow(this.scanCursor);
+        const candA = this._scoreExpectedSymbol(this.scanCursor, SYNC_SYMBOLS.A);
 
-        // Check if SyncA pattern matches strongly above noise floor
-        if (
-          wA.symbolByte === SYNC_SYMBOLS.A &&
-          wA.matchedPeakCount >= 3 &&
-          wA.avgSig > this.noiseFloor * 3.0
-        ) {
-          // Fine-scan around [scanCursor - 0.5*sym, scanCursor + 0.5*sym] to lock exact core center
-          const halfSym = Math.round(this.symSamples * 0.5);
+        // Trigger fine alignment even if only 3 of 4 channels hit SyncA cleanly
+        if (candA.hits >= 3 && candA.score >= 8.5) {
+          const halfSym = Math.round(this.symSamples * 0.55);
           const searchStart = Math.max(0, this.scanCursor - halfSym);
           const searchEnd = this.scanCursor + halfSym;
 
@@ -200,22 +225,34 @@ export class AcousticDemodulator {
             }
           }
 
-          if (bestHits >= 7) {
+          // Cross-check: SyncA at bestOffset must beat SyncB at bestOffset (prevents chirp/broadband false locks)
+          const verifyA = this._scoreExpectedSymbol(bestOffset, SYNC_SYMBOLS.A);
+          const wrongBAtA = this._scoreExpectedSymbol(bestOffset, SYNC_SYMBOLS.B);
+          const verifyB = this._scoreExpectedSymbol(bestOffset + this.symSamples, SYNC_SYMBOLS.B);
+          const wrongAAtB = this._scoreExpectedSymbol(bestOffset + this.symSamples, SYNC_SYMBOLS.A);
+
+          const isDistinctSync =
+            verifyA.score > wrongBAtA.score * 1.35 &&
+            verifyB.score > wrongAAtB.score * 1.35;
+
+          if (bestHits >= 5 && isDistinctSync) {
             this.state = 'HEADER';
+            this.triggerCursor = this.scanCursor;
             this.nextSymStart = bestOffset + 2 * this.symSamples;
             this.decodedSymbols = [];
             this.expectedTotalSymbols = 0;
             this.snrSamples = [];
-            this.syncTimestamp = Date.now();
             this.onSync({ bandId: this.bandId, syncHits: bestHits });
             continue;
           }
         }
 
-        // Update adaptive noise floor smoothly while idle
-        if (wA.matchedPeakCount <= 2) {
-          const sampleNoise = Math.max(1e-8, wA.avgSig);
-          this.noiseFloor = 0.96 * this.noiseFloor + 0.04 * sampleNoise;
+        // Asymmetric quiet-baseline tracking: prevents loud chirp from spiking noiseFloor
+        const wIdle = this._analyzeWindow(this.scanCursor);
+        const quietSample = Math.max(1e-9, wIdle.avgNoise);
+        if (quietSample < this.noiseFloor * 4) {
+          const alpha = quietSample < this.noiseFloor ? 0.08 : 0.008;
+          this.noiseFloor = (1 - alpha) * this.noiseFloor + alpha * quietSample;
         }
         this.scanCursor += this.hopSamples;
       } else if (this.state === 'HEADER') {
@@ -239,8 +276,12 @@ export class AcousticDemodulator {
           payloadLen === 0 ||
           payloadLen > MAX_PAYLOAD_BYTES
         ) {
-          this.onError('Signal lost or noisy header — listening again');
-          this.scanCursor = this.nextSymStart;
+          const avgHeaderSnr =
+            this.snrSamples.reduce((a, b) => a + b, 0) / Math.max(1, this.snrSamples.length);
+          const hint = avgHeaderSnr < 6 ? 'Weak signal — move phones closer or raise volume' : 'Noisy header — retrying';
+          this.onError(hint);
+          // Only step past triggerCursor + 1 hop so false sync never skips real SyncA/SyncB
+          this.scanCursor = this.triggerCursor + this.hopSamples;
           this.state = 'IDLE';
           continue;
         }

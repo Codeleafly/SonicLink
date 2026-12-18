@@ -14,12 +14,13 @@ import { showSnackbar, openModal, initModalCloseHandlers, shareCurrentLink } fro
 class SonicLinkApp {
   constructor() {
     this.bandId = localStorage.getItem('soniclink-band') || 'musical';
-    this.gain = Number(localStorage.getItem('soniclink-gain') || 0.42);
+    this.gain = Number(localStorage.getItem('soniclink-gain') || 0.58);
     this.senderId = Number(localStorage.getItem('soniclink-sender-id') || Math.floor(Math.random() * 14) + 1);
     localStorage.setItem('soniclink-sender-id', String(this.senderId));
 
     this.packetsOkCount = 0;
     this.totalFixedBits = 0;
+    this._lastLevelUiTime = 0;
 
     this.themeManager = new ThemeManager();
     this.chatUI = new ChatFeedUI(document.getElementById('chat-feed'));
@@ -31,6 +32,18 @@ class SonicLinkApp {
 
     this.demodulator = new AcousticDemodulator({
       bandId: this.bandId,
+      onInputLevel: (dbfs) => {
+        const now = performance.now();
+        if (now - this._lastLevelUiTime < 140) return;
+        this._lastLevelUiTime = now;
+        const el = document.getElementById('lab-mic-level');
+        if (!el) return;
+        const rounded = Math.round(dbfs);
+        el.textContent = rounded < -62 ? `${rounded} dBFS (Weak)` : `${rounded} dBFS`;
+        el.style.color = rounded < -62
+          ? 'var(--md-sys-color-warning)'
+          : 'var(--md-sys-color-primary)';
+      },
       onSync: () => {
         document.getElementById('lab-rx-state').textContent = 'SYNC LOCKED';
       },

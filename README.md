@@ -8,11 +8,11 @@ Designed for the **Sriramik Science Exhibition (28 February 2027)** so visitors 
 
 ## Scientific Features
 
-- **Parallel Multi-Tone 4×4-FSK (Mini-OFDM):** Transmits 4 orthogonal sine frequencies simultaneously per `26 ms` symbol (`8` coded bits/symbol, ~`308 coded bps`).
+- **Parallel Multi-Tone 4×4-FSK (Mini-OFDM):** Transmits 4 orthogonal sine frequencies simultaneously per `36 ms` symbol (`8` coded bits/symbol, ~`222 coded bps`) with a `5 ms` inter-symbol echo guard.
 - **Ear-Safe Acoustic Modes:**
-  - **Musical Mode (`1.8–4.4 kHz`):** Gentle Hann-windowed polyphonic chimes capped at a safe volume ceiling (`<= 70%` gain).
-  - **Near-Silent Mode (`15.0–17.5 kHz`):** High-band comparison mode.
-- **Chirp Synchronization:** `70 ms` upward FM chirp + dual-symbol (`0x33`, `0x99`) fine peak alignment at ~`1.5 ms` resolution.
+  - **Musical Mode (`1.8–4.5 kHz`):** Gentle Hann-windowed polyphonic chimes capped at a safe soft-limited ceiling (`<= 85%` gain).
+  - **Near-Silent Mode (`14.8–17.4 kHz`):** High-band comparison mode.
+- **Chirp Synchronization:** `70 ms` upward FM chirp + `45 ms` echo decay gap + dual-symbol (`0x33`, `0x99`) fine peak alignment at ~`1.5 ms` resolution.
 - **Hamming(8,4) SECDED + CRC-8:** Automatically repairs single-bit errors caused by exhibition hall noise and detects double-bit errors.
 - **Pure-JS DSP Engine:** Custom Goertzel tone detector + Radix-2 Cooley-Tukey FFT + `AudioWorklet` capture (with `ScriptProcessorNode` fallback) + raw mic constraints (`echoCancellation: false`, `noiseSuppression: false`, `autoGainControl: false`).
 - **True Offline Proof (PWA):** Service Worker caches all modules so visitors can enable **Airplane Mode** after loading and still exchange messages over sound waves.

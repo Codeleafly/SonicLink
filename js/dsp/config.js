@@ -1,52 +1,53 @@
 /**
  * Acoustic Band Configuration & Parallel 4x4-FSK Channel Map.
  *
- * Each 8-bit coded symbol is split into 4 parallel 2-bit sub-channels.
- * Every symbol plays 4 orthogonal sine tones simultaneously (1 tone per channel).
- * Core duration = 20 ms -> fundamental bin spacing = 50 Hz.
- * Intra-channel spacing = 150 Hz (exact 3x orthogonal multiple).
- * Inter-channel guard = 250 Hz.
+ * Tuned for real-world phone speakers, microphones, and room reverberation:
+ * - Core duration = 25 ms -> fundamental bin spacing = 40 Hz.
+ * - Intra-channel spacing = 160 Hz (exact 4x orthogonal multiple).
+ * - Inter-channel guard = 240 Hz.
+ * - Symbol guard interval = 5 ms silence after fade-out to absorb room echo.
  */
 
 export const TIMING = {
   CHIRP_MS: 70,
-  CHIRP_GAP_MS: 16,
-  SYMBOL_MS: 26,      // 3 ms rise + 20 ms flat core + 3 ms fall
-  CORE_MS: 20,
-  RAMP_MS: 3,
-  TAIL_SILENCE_MS: 20
+  CHIRP_GAP_MS: 45,   // Long enough for chirp room echo to decay before SyncA
+  RAMP_MS: 3,         // 3 ms rise + 3 ms fall
+  CORE_MS: 25,        // 25 ms flat analysis window (40 Hz orthogonal bins)
+  GUARD_MS: 5,        // 5 ms inter-symbol echo guard
+  SYMBOL_MS: 36,      // 3 + 25 + 3 + 5 = 36 ms total symbol period
+  TAIL_SILENCE_MS: 25
 };
 
 export const SYNC_SYMBOLS = {
-  A: 0x33, // Channels [3, 0, 3, 0] -> binary 00 11 00 11
-  B: 0x99  // Channels [1, 2, 1, 2] -> binary 10 01 10 01
+  A: 0x33, // Channels [3, 0, 3, 0]
+  B: 0x99  // Channels [1, 2, 1, 2]
 };
 
 export const BANDS = {
   musical: {
     id: 'musical',
-    label: 'Musical (1.8–4.4 kHz)',
-    shortTag: '1.8–4.4 kHz',
-    chirpStartHz: 1600,
-    chirpEndHz: 4600,
+    label: 'Musical (1.8–4.5 kHz)',
+    shortTag: '1.8–4.5 kHz',
+    chirpStartHz: 1640,
+    chirpEndHz: 4680,
     channels: [
-      [1800, 1950, 2100, 2250],
-      [2500, 2650, 2800, 2950],
-      [3200, 3350, 3500, 3650],
-      [3900, 4050, 4200, 4350]
+      [1840, 2000, 2160, 2320],
+      [2560, 2720, 2880, 3040],
+      [3280, 3440, 3600, 3760],
+      [4000, 4160, 4320, 4480]
     ]
   },
   silent: {
     id: 'silent',
-    label: 'Near-Silent (15.0–17.5 kHz)',
-    shortTag: '15.0–17.5 kHz',
-    chirpStartHz: 14700,
-    chirpEndHz: 17650,
+    label: 'Near-Silent (14.8–17.4 kHz)',
+    shortTag: '14.8–17.4 kHz',
+    chirpStartHz: 14560,
+    chirpEndHz: 17640,
     channels: [
-      [15000, 15150, 15300, 15450],
-      [15700, 15850, 16000, 16150],
-      [16400, 16550, 16700, 16850],
-      [17100, 17250, 17400, 17550]
+      [14800, 14960, 15120, 15280],
+      [15520, 15680, 15840, 16000],
+      [16240, 16400, 16560, 16720],
+      [16960, 17120, 17280, 17440]
     ]
   }
 };
@@ -69,12 +70,16 @@ export function symbolToFreqs(byte, bandId = 'musical') {
 }
 
 /**
- * Estimates transmission duration and raw/protected bitrate.
+ * Estimates transmission duration and coded bitrate.
  */
 export function estimateTxStats(byteLength) {
   const rawFrameBytes = byteLength + 3; // len + meta + crc
   const symbolCount = rawFrameBytes * 2;
-  const overheadMs = TIMING.CHIRP_MS + TIMING.CHIRP_GAP_MS + TIMING.SYMBOL_MS * 2 + TIMING.TAIL_SILENCE_MS;
+  const overheadMs =
+    TIMING.CHIRP_MS +
+    TIMING.CHIRP_GAP_MS +
+    TIMING.SYMBOL_MS * 2 +
+    TIMING.TAIL_SILENCE_MS;
   const totalMs = overheadMs + symbolCount * TIMING.SYMBOL_MS;
   const codedBps = Math.round((symbolCount * 8) / ((symbolCount * TIMING.SYMBOL_MS) / 1000));
   return {
