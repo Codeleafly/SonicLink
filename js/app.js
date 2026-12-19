@@ -25,8 +25,9 @@ class SonicLinkApp {
     this.senderId = Number(localStorage.getItem('soniclink-sender-id') || Math.floor(Math.random() * 14) + 1);
     localStorage.setItem('soniclink-sender-id', String(this.senderId));
 
-    // Experimental Feature Flags
+    // Experimental Feature Flags (Auto-Detect RX ON by default!)
     this.exp = {
+      autoDetect: this._readBool('soniclink-exp-auto', true),
       matchedFilter: this._readBool('soniclink-exp-mf', true),
       repeatBody: this._readBool('soniclink-exp-repeat', getProfile(this.profileId).defaultRepeatPayload),
       chimes: this._readBool('soniclink-exp-chimes', true),
@@ -50,7 +51,14 @@ class SonicLinkApp {
 
     this.demodulator = new AcousticDemodulator({
       profileId: this.profileId,
+      autoDetect: this.exp.autoDetect,
       useMatchedFilter: this.exp.matchedFilter,
+      onAutoDetected: (detectedId) => {
+        const detProfile = getProfile(detectedId);
+        this.visualizer.setProfile(detectedId);
+        document.getElementById('lab-band-tag').textContent = `${detProfile.shortTag} (AUTO)`;
+        document.getElementById('label-auto-rx').textContent = `RX: Auto → ${detProfile.channelCount}-Ch`;
+      },
       onInputLevel: (dbfs) => {
         const now = performance.now();
         if (now - this._lastLevelUiTime < 140) return;
@@ -109,12 +117,13 @@ class SonicLinkApp {
     this._bindEvents();
     this._initNavigation();
     this._initOfflineAndNetworkStatus();
+    this._updateAutoRxUI();
     this._updateProfileUI();
     this._updateDebugVisibility();
     this.visualizer.start();
 
     this.chatUI.addSystemMessage(
-      'Welcome to SonicLink v0.0.1! Pure ultrasonic link (14.2–16.7 kHz). Tap "Start Mic Receiver" or explore 2-Ch Long-Range & 8-Ch Turbo in Settings → Experimental Features.'
+      'Welcome to SonicLink v0.0.1! Smart Auto-Detect RX is ON — receive 2-Ch Long-Range, 4-Ch Standard, or 8-Ch Turbo automatically with zero manual setup!'
     );
   }
 
@@ -178,6 +187,9 @@ class SonicLinkApp {
     });
 
     document.getElementById('chip-mic').addEventListener('click', () => this._toggleMic());
+    document.getElementById('chip-auto-rx').addEventListener('click', () => {
+      this._setAutoDetect(!this.exp.autoDetect);
+    });
     document.getElementById('chip-profile').addEventListener('click', () => {
       const idx = (PROFILE_ORDER.indexOf(this.profileId) + 1) % PROFILE_ORDER.length;
       this._setProfile(PROFILE_ORDER[idx]);
@@ -223,6 +235,9 @@ class SonicLinkApp {
       });
     });
 
+    this._wireExpToggle('exp-auto-detect', 'soniclink-exp-auto', 'autoDetect', (on) => {
+      this._setAutoDetect(on, true);
+    });
     this._wireExpToggle('exp-matched-filter', 'soniclink-exp-mf', 'matchedFilter', (on) => {
       this.demodulator.setMatchedFilter(on);
       showSnackbar(`Chirp Matched-Filter Sync: ${on ? 'ON' : 'OFF (Goertzel)'}`);
@@ -342,12 +357,40 @@ class SonicLinkApp {
     rxState.textContent = listening ? 'LISTENING' : 'MIC OFF';
   }
 
+  _setAutoDetect(enabled, fromCheckbox = false) {
+    this.exp.autoDetect = Boolean(enabled);
+    localStorage.setItem('soniclink-exp-auto', String(this.exp.autoDetect));
+    if (!fromCheckbox) {
+      const cb = document.getElementById('exp-auto-detect');
+      if (cb) cb.checked = this.exp.autoDetect;
+    }
+    this.demodulator.setAutoDetect(this.exp.autoDetect);
+    this._updateAutoRxUI();
+    showSnackbar(
+      this.exp.autoDetect
+        ? 'Smart Auto-Detect RX ON (2-Ch / 4-Ch / 8-Ch)'
+        : `Manual RX locked to ${getProfile(this.profileId).label}`
+    );
+  }
+
+  _updateAutoRxUI() {
+    const chip = document.getElementById('chip-auto-rx');
+    const lbl = document.getElementById('label-auto-rx');
+    if (!chip || !lbl) return;
+    if (this.exp.autoDetect) {
+      chip.className = 'chip success';
+      lbl.textContent = 'RX: Auto Detect';
+    } else {
+      chip.className = 'chip';
+      lbl.textContent = `RX: ${getProfile(this.profileId).channelCount}-Ch Manual`;
+    }
+  }
+
   _setProfile(profileId) {
     this.profileId = profileId;
     const profile = getProfile(profileId);
     localStorage.setItem('soniclink-profile', profileId);
 
-    // Sync default payload repetition when switching to/from Long-Range
     this.exp.repeatBody = profile.defaultRepeatPayload;
     localStorage.setItem('soniclink-exp-repeat', String(this.exp.repeatBody));
     const repEl = document.getElementById('exp-repeat-body');
@@ -356,12 +399,13 @@ class SonicLinkApp {
     this.demodulator.setProfile(profileId);
     this.visualizer.setProfile(profileId);
     this._updateProfileUI();
-    showSnackbar(`Profile: ${profile.label}`);
+    this._updateAutoRxUI();
+    showSnackbar(`TX Profile: ${profile.label}`);
   }
 
   _updateProfileUI() {
     const profile = getProfile(this.profileId);
-    document.getElementById('label-profile').textContent = profile.label;
+    document.getElementById('label-profile').textContent = `TX: ${profile.channelCount}-Ch ${profile.id === 'longrange' ? 'Range' : profile.id === 'turbo8' ? 'Turbo' : 'Fast'}`;
     document.getElementById('lab-band-tag').textContent = profile.shortTag;
     const descEl = document.getElementById('profile-desc');
     if (descEl) descEl.textContent = PROFILE_DESCS[this.profileId] || '';
@@ -455,7 +499,14 @@ class SonicLinkApp {
     const simDemod = new AcousticDemodulator({
       sampleRate: sr,
       profileId: this.profileId,
+      autoDetect: this.exp.autoDetect,
       useMatchedFilter: this.exp.matchedFilter,
+      onAutoDetected: (detectedId) => {
+        const detProfile = getProfile(detectedId);
+        this.visualizer.setProfile(detectedId);
+        document.getElementById('lab-band-tag').textContent = `${detProfile.shortTag} (AUTO)`;
+        document.getElementById('label-auto-rx').textContent = `RX: Auto → ${detProfile.channelCount}-Ch`;
+      },
       onDebug: (msg) => this._appendDebug(`[SIM] ${msg}`),
       onPacket: (res) => this._handleDecodedPacket({ ...res, isSim: true })
     });
@@ -486,11 +537,15 @@ class SonicLinkApp {
     document.getElementById('metric-fixed').textContent = String(this.totalFixedBits);
     document.getElementById('metric-packets').textContent = String(this.packetsOkCount);
 
-    if (pkt.channelSnrDb) this.visualizer.updateCsi(pkt.channelSnrDb);
+    if (pkt.channelSnrDb) {
+      this.visualizer.setProfile(pkt.profileId);
+      this.visualizer.updateCsi(pkt.channelSnrDb);
+    }
 
+    const detProfile = getProfile(pkt.profileId);
     const rebuilt = encodePacket(pkt.text, pkt.senderId, pkt.flags, { repeatBody: pkt.mrcPayloadUsed });
     this.visualizer.updatePipeline(buildPipelineInspect(rebuilt, pkt.profileId));
-    this._appendDebug(`RX OK "${pkt.text}" ${pkt.codedBps}bps SNR=${pkt.snrDb}dB fixed=${pkt.correctedBits} sync=${pkt.syncMethod}`);
+    this._appendDebug(`RX OK "${pkt.text}" [${detProfile.channelCount}-Ch] ${pkt.codedBps}bps SNR=${pkt.snrDb}dB fixed=${pkt.correctedBits} sync=${pkt.syncMethod}`);
 
     if (this.exp.haptics) this.audioEngine.triggerHaptic('rx');
     if (this.exp.chimes && !pkt.isSim) {
@@ -505,7 +560,7 @@ class SonicLinkApp {
         crcValid: pkt.crcValid,
         correctedBits: pkt.correctedBits,
         softRescued: pkt.softRescued,
-        syncMethod: pkt.syncMethod,
+        syncMethod: `${pkt.syncMethod} · ${detProfile.channelCount}Ch`,
         mrcPayloadUsed: pkt.mrcPayloadUsed,
         bps: pkt.codedBps,
         snrDb: pkt.snrDb

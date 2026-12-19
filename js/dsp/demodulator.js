@@ -1,50 +1,56 @@
 import {
+  PROFILES,
   getProfile,
   getSyncDibits,
   byteCountToPhysicalCount,
-  TONE_TO_DIBIT,
   DIBIT_TO_TONE
 } from './config.js';
 import {
   computeGoertzelPower,
   buildChirpMatcher,
-  matchChirpInBlock
+  matchChirpInBlock,
+  matchChirpsMulti
 } from './fft.js';
 import { generateChirpTemplate } from './modulator.js';
 import { decodeHeaderFromLlrs, decodeBodyFromLlrs, MAX_PAYLOAD_BYTES } from '../protocol/packet.js';
 
+const ALL_PROFILE_IDS = Object.keys(PROFILES);
+const AUTO_FFT_SIZE = 16384;
+
 /**
- * Pure-Ultrasonic Streaming Acoustic Demodulator (v0.0.1 Experimental Edition).
+ * Pure-Ultrasonic Streaming Acoustic Demodulator with Smart Auto-Detect RX.
  *
- * Features:
- * - 2-stage 4 kHz High-Pass Filter (strips voice, shouting, fan noise, and rumble)
- * - FFT Sonar Chirp Matched-Filter Sync (toggleable vs Goertzel Sync)
- * - Supports 2-Ch Long-Range, 4-Ch Standard, and 8-Ch Turbo profiles
- * - Gray-coded Soft LLR demapping + MRC Header + 2x MRC Payload + Chase-2 Hamming
- * - Live N-Channel CSI (2, 4, or 8 bars) and scientific debug telemetry
+ * When `autoDetect` is true (default), a SINGLE shared 16384-pt FFT simultaneously
+ * monitors all 3 unique chirp signatures (4-Ch Standard, 2-Ch Long-Range, 8-Ch Turbo),
+ * verifies SyncA/SyncB, auto-calibrates room noise floor, and switches channel count
+ * & timing seamlessly with zero manual intervention.
  */
 export class AcousticDemodulator {
   constructor(options = {}) {
     this.sampleRate = options.sampleRate || 48000;
     this.profileId = options.profileId || 'standard';
     this.useMatchedFilter = options.useMatchedFilter ?? true;
+    this.autoDetect = options.autoDetect ?? true;
 
     this.onPacket = options.onPacket || (() => {});
     this.onSync = options.onSync || (() => {});
+    this.onAutoDetected = options.onAutoDetected || (() => {});
     this.onProgress = options.onProgress || (() => {});
     this.onError = options.onError || (() => {});
     this.onInputLevel = options.onInputLevel || (() => {});
     this.onCsiUpdate = options.onCsiUpdate || (() => {});
     this.onDebug = options.onDebug || (() => {});
 
-    this._configureProfile();
+    this._buildAllProfileTables();
+    this._activateRuntimeProfile(this.profileId);
     this.reset();
   }
 
   setSampleRate(sampleRate) {
     if (sampleRate && sampleRate !== this.sampleRate) {
       this.sampleRate = sampleRate;
-      this._configureProfile();
+      this._buildAllProfileTables();
+      this._activateRuntimeProfile(this.profileId);
       this.reset();
     }
   }
@@ -52,7 +58,15 @@ export class AcousticDemodulator {
   setProfile(profileId) {
     if (profileId !== this.profileId) {
       this.profileId = profileId;
-      this._configureProfile();
+      this._activateRuntimeProfile(profileId);
+      this.reset();
+    }
+  }
+
+  setAutoDetect(enabled) {
+    const next = Boolean(enabled);
+    if (next !== this.autoDetect) {
+      this.autoDetect = next;
       this.reset();
     }
   }
@@ -61,27 +75,68 @@ export class AcousticDemodulator {
     this.useMatchedFilter = Boolean(enabled);
   }
 
-  _configureProfile() {
-    this.profile = getProfile(this.profileId);
-    this.symSamples = Math.round((this.profile.symbolMs / 1000) * this.sampleRate);
-    this.coreSamples = Math.round((this.profile.coreMs / 1000) * this.sampleRate);
-    this.chirpSamples = Math.round((this.profile.chirpMs / 1000) * this.sampleRate);
-    this.gapSamples = Math.round((this.profile.chirpGapMs / 1000) * this.sampleRate);
-    this.hopSamples = Math.max(64, Math.round(0.005 * this.sampleRate));
-    this.fineStep = Math.max(16, Math.round(0.0015 * this.sampleRate));
-    this.syncDibits = getSyncDibits(this.profileId);
-
-    // 2-stage 1-pole High-Pass Filter (~4 kHz cutoff) to strip voice & hall noise
+  _buildAllProfileTables() {
+    // 2-stage 1-pole High-Pass Filter (~4 kHz cutoff) strips voice & hall noise
     const rc = 1 / (2 * Math.PI * 4000);
     const dt = 1 / this.sampleRate;
     this.hpfAlpha = rc / (rc + dt);
 
-    // Build FFT Chirp Matched-Filter template through the exact same HPF
-    const rawChirp = generateChirpTemplate(this.profileId, this.sampleRate, 1.0);
-    const filtChirp = this._filterStateless(rawChirp);
-    const fftSize = rawChirp.length > 4400 ? 16384 : 8192;
-    this.chirpMatcher = buildChirpMatcher(filtChirp, fftSize);
-    this.mfStep = Math.max(1024, fftSize - rawChirp.length);
+    this.profileTables = {};
+    this.autoMatchers = [];
+    let maxChirpLen = 0;
+
+    for (const id of ALL_PROFILE_IDS) {
+      const profile = getProfile(id);
+      const symSamples = Math.round((profile.symbolMs / 1000) * this.sampleRate);
+      const coreSamples = Math.round((profile.coreMs / 1000) * this.sampleRate);
+      const chirpSamples = Math.round((profile.chirpMs / 1000) * this.sampleRate);
+      const gapSamples = Math.round((profile.chirpGapMs / 1000) * this.sampleRate);
+      const syncDibits = getSyncDibits(id);
+
+      const rawChirp = generateChirpTemplate(id, this.sampleRate, 1.0);
+      const filtChirp = this._filterStateless(rawChirp);
+
+      const manualFftSize = rawChirp.length > 4400 ? 16384 : 8192;
+      const manualMatcher = buildChirpMatcher(filtChirp, manualFftSize);
+      manualMatcher.id = id;
+
+      const sharedMatcher = buildChirpMatcher(filtChirp, AUTO_FFT_SIZE);
+      sharedMatcher.id = id;
+      this.autoMatchers.push(sharedMatcher);
+
+      if (rawChirp.length > maxChirpLen) maxChirpLen = rawChirp.length;
+
+      this.profileTables[id] = {
+        id,
+        profile,
+        symSamples,
+        coreSamples,
+        chirpSamples,
+        gapSamples,
+        syncDibits,
+        manualMatcher,
+        mfStep: Math.max(1024, manualFftSize - rawChirp.length)
+      };
+    }
+
+    this.maxChirpLen = maxChirpLen;
+    this.autoStep = Math.max(1024, AUTO_FFT_SIZE - maxChirpLen);
+    this.hopSamples = Math.max(64, Math.round(0.005 * this.sampleRate));
+    this.fineStep = Math.max(16, Math.round(0.0015 * this.sampleRate));
+  }
+
+  _activateRuntimeProfile(profileId) {
+    const tbl = this.profileTables[profileId] || this.profileTables.standard;
+    this.activeProfileId = tbl.id;
+    this.profile = tbl.profile;
+    this.symSamples = tbl.symSamples;
+    this.coreSamples = tbl.coreSamples;
+    this.chirpSamples = tbl.chirpSamples;
+    this.gapSamples = tbl.gapSamples;
+    this.syncDibits = tbl.syncDibits;
+    this.chirpMatcher = tbl.manualMatcher;
+    this.mfStep = tbl.mfStep;
+    this.headerPhysCount = byteCountToPhysicalCount(8, tbl.id);
   }
 
   _filterStateless(samples) {
@@ -108,12 +163,12 @@ export class AcousticDemodulator {
     this.nextSymStart = 0;
 
     this.headerByteLlrs = [];
-    this.headerPhysCount = byteCountToPhysicalCount(8, this.profileId);
+    this.headerPhysCount = byteCountToPhysicalCount(8, this.activeProfileId);
     this.headerInfo = null;
     this.bodyByteLlrs = [];
     this.expectedBodyByteCount = 0;
     this.expectedBodyPhysCount = 0;
-    this.pendingNibbleLlrs = null; // Used by 2-Ch mode to pack 2 symbols into 1 byte
+    this.pendingNibbleLlrs = null;
 
     this.noiseFloor = 0;
     this.idleWarmupFrames = 0;
@@ -167,12 +222,10 @@ export class AcousticDemodulator {
     this._compactBuffer();
   }
 
-  /**
-   * Analyzes 1 physical symbol window and returns Gray-coded LLRs (length 2 * channelCount)
-   * plus per-channel SNR (length channelCount).
-   */
-  _analyzeWindow(startIdx) {
-    const chCount = this.profile.channelCount;
+  _analyzeWindow(startIdx, tbl = null) {
+    const pTbl = tbl || this.profileTables[this.activeProfileId];
+    const chCount = pTbl.profile.channelCount;
+    const coreSamples = pTbl.coreSamples;
     const llrs = new Float32Array(chCount * 2);
     const channelSnrDb = new Array(chCount).fill(0);
     let sigSum = 0;
@@ -180,7 +233,7 @@ export class AcousticDemodulator {
     let matchedPeakCount = 0;
 
     for (let c = 0; c < chCount; c++) {
-      const chFreqs = this.profile.channels[c];
+      const chFreqs = pTbl.profile.channels[c];
       const p = [0, 0, 0, 0];
       let bestPow = -1;
       let chSum = 0;
@@ -189,7 +242,7 @@ export class AcousticDemodulator {
         const val = computeGoertzelPower(
           this.buffer,
           startIdx,
-          this.coreSamples,
+          coreSamples,
           chFreqs[t],
           this.sampleRate
         );
@@ -202,13 +255,8 @@ export class AcousticDemodulator {
       if (bestPow > avgOther * 1.65) matchedPeakCount++;
 
       const eps = Math.max(1e-13, this.noiseFloor * 0.25);
-      const pBit0Zero = Math.max(p[0], p[3]);
-      const pBit0One = Math.max(p[1], p[2]);
-      const pBit1Zero = Math.max(p[0], p[1]);
-      const pBit1One = Math.max(p[2], p[3]);
-
-      llrs[c * 2] = Math.log((pBit0One + eps) / (pBit0Zero + eps));
-      llrs[c * 2 + 1] = Math.log((pBit1One + eps) / (pBit1Zero + eps));
+      llrs[c * 2] = Math.log((Math.max(p[1], p[2]) + eps) / (Math.max(p[0], p[3]) + eps));
+      llrs[c * 2 + 1] = Math.log((Math.max(p[2], p[3]) + eps) / (Math.max(p[0], p[1]) + eps));
 
       const chSnrLin = bestPow / Math.max(avgOther, this.noiseFloor);
       channelSnrDb[c] = 10 * Math.log10(Math.max(1, chSnrLin));
@@ -231,9 +279,6 @@ export class AcousticDemodulator {
     };
   }
 
-  /**
-   * Unpacks a physical symbol's LLR vector into 1 or 2 full 8-bit coded byte LLR arrays.
-   */
   _pushPhysLlrsToByteList(physLlrs, targetList) {
     const chCount = this.profile.channelCount;
     if (chCount === 2) {
@@ -254,15 +299,17 @@ export class AcousticDemodulator {
     }
   }
 
-  _scoreExpectedDibits(startIdx, expectedDibits) {
-    const chCount = this.profile.channelCount;
+  _scoreExpectedDibits(startIdx, expectedDibits, tbl = null) {
+    const pTbl = tbl || this.profileTables[this.activeProfileId];
+    const chCount = pTbl.profile.channelCount;
+    const coreSamples = pTbl.coreSamples;
     let score = 0;
     let energyMargin = 0;
     let hits = 0;
 
     for (let c = 0; c < chCount; c++) {
       const targetTone = DIBIT_TO_TONE[expectedDibits[c] & 0x03];
-      const chFreqs = this.profile.channels[c];
+      const chFreqs = pTbl.profile.channels[c];
       let targetPow = 0;
       let otherSum = 0;
 
@@ -270,7 +317,7 @@ export class AcousticDemodulator {
         const p = computeGoertzelPower(
           this.buffer,
           startIdx,
-          this.coreSamples,
+          coreSamples,
           chFreqs[t],
           this.sampleRate
         );
@@ -299,6 +346,17 @@ export class AcousticDemodulator {
     this.onCsiUpdate(avgCsi);
   }
 
+  _updateNoiseFloor(startIdx) {
+    const wIdle = this._analyzeWindow(startIdx);
+    const quietSample = Math.max(1e-9, wIdle.avgNoise);
+    if (this.noiseFloor === 0) {
+      this.noiseFloor = quietSample * 1.2;
+    } else if (quietSample < this.noiseFloor * 4) {
+      const alpha = quietSample < this.noiseFloor ? 0.08 : 0.015;
+      this.noiseFloor = (1 - alpha) * this.noiseFloor + alpha * quietSample;
+    }
+  }
+
   _lockAt(bestOffset, syncHits, method, matchPeak = 0) {
     this.state = 'HEADER';
     this.triggerCursor = this.scanCursor;
@@ -316,33 +374,101 @@ export class AcousticDemodulator {
     this.lastSyncMethod = method;
     this.lastMatchPeak = Number(matchPeak.toFixed(2));
     this.onSync({
-      profileId: this.profileId,
+      profileId: this.activeProfileId,
       syncHits,
       method,
       matchPeak: this.lastMatchPeak
     });
-    this.onDebug(`SYNC [${method}] hits=${syncHits}/${this.profile.channelCount * 2} corr=${this.lastMatchPeak}`);
+    this.onDebug(`SYNC [${method} → ${this.activeProfileId}] hits=${syncHits}/${this.profile.channelCount * 2} corr=${this.lastMatchPeak}`);
   }
 
   _process() {
-    const chCount = this.profile.channelCount;
-    const minChannelHits = Math.max(2, Math.ceil(chCount * 0.72));
-
     while (true) {
       if (this.state === 'IDLE') {
-        if (this.useMatchedFilter) {
-          // FFT Sonar Chirp Matched-Filter path
+        if (this.autoDetect) {
+          // SMART AUTO-DETECT: Single shared 16384-pt FFT scans ALL 3 profiles at once!
+          if (this.buffer.length < this.scanCursor + AUTO_FFT_SIZE) break;
+
+          this._updateNoiseFloor(this.scanCursor);
+
+          const matches = matchChirpsMulti(
+            this.buffer,
+            this.scanCursor,
+            AUTO_FFT_SIZE,
+            this.autoMatchers
+          );
+
+          const candidates = matches.filter(
+            (m) => m.peakNorm >= 0.22 && m.peakToMean >= 4.8
+          );
+
+          if (candidates.length > 0) {
+            const searchPad = Math.round(0.014 * this.sampleRate);
+            let maxNeeded = 0;
+            for (const cand of candidates) {
+              const tbl = this.profileTables[cand.id];
+              const predSyncA = this.scanCursor + cand.bestLag + tbl.chirpSamples + tbl.gapSamples;
+              const need = predSyncA + searchPad + tbl.symSamples + tbl.coreSamples;
+              if (need > maxNeeded) maxNeeded = need;
+            }
+            if (this.buffer.length < maxNeeded) break;
+
+            let winner = null;
+            for (const cand of candidates) {
+              const tbl = this.profileTables[cand.id];
+              const chCount = tbl.profile.channelCount;
+              const predSyncA = this.scanCursor + cand.bestLag + tbl.chirpSamples + tbl.gapSamples;
+              const searchStart = Math.max(0, predSyncA - searchPad);
+              const searchEnd = predSyncA + searchPad;
+
+              let bestOffset = predSyncA;
+              let bestMargin = -1;
+              let bestHits = 0;
+
+              for (let pos = searchStart; pos <= searchEnd; pos += this.fineStep) {
+                const sA = this._scoreExpectedDibits(pos, tbl.syncDibits.A, tbl);
+                const sB = this._scoreExpectedDibits(pos + tbl.symSamples, tbl.syncDibits.B, tbl);
+                const margin = sA.energyMargin + sB.energyMargin;
+                if (margin > bestMargin) {
+                  bestMargin = margin;
+                  bestOffset = pos;
+                  bestHits = sA.hits + sB.hits;
+                }
+              }
+
+              const vA = this._scoreExpectedDibits(bestOffset, tbl.syncDibits.A, tbl);
+              const vB = this._scoreExpectedDibits(bestOffset + tbl.symSamples, tbl.syncDibits.B, tbl);
+              const scoreSum = vA.score + vB.score;
+
+              if (scoreSum >= chCount * 3.8) {
+                const verifyPerCh = scoreSum / chCount;
+                const confidence = cand.peakNorm * verifyPerCh;
+                if (!winner || confidence > winner.confidence) {
+                  winner = {
+                    id: cand.id,
+                    bestOffset,
+                    bestHits,
+                    peakNorm: cand.peakNorm,
+                    confidence
+                  };
+                }
+              }
+            }
+
+            if (winner) {
+              this._activateRuntimeProfile(winner.id);
+              this.onAutoDetected(winner.id, winner.peakNorm);
+              this._lockAt(winner.bestOffset, winner.bestHits, 'AUTO-MF', winner.peakNorm);
+              continue;
+            }
+          }
+
+          this.scanCursor += this.autoStep;
+        } else if (this.useMatchedFilter) {
+          // Manual profile with Chirp Matched-Filter
           const fftSize = this.chirpMatcher.fftSize;
           if (this.buffer.length < this.scanCursor + fftSize) break;
-
-          // Update baseline noiseFloor from quiet middle sample
-          const wIdle = this._analyzeWindow(this.scanCursor);
-          const quietSample = Math.max(1e-9, wIdle.avgNoise);
-          if (this.noiseFloor === 0) this.noiseFloor = quietSample * 1.2;
-          else if (quietSample < this.noiseFloor * 4) {
-            const alpha = quietSample < this.noiseFloor ? 0.08 : 0.015;
-            this.noiseFloor = (1 - alpha) * this.noiseFloor + alpha * quietSample;
-          }
+          this._updateNoiseFloor(this.scanCursor);
 
           const res = matchChirpInBlock(this.buffer, this.scanCursor, fftSize, this.chirpMatcher);
           if (res.peakNorm >= 0.22 && res.peakToMean >= 5.0) {
@@ -350,10 +476,7 @@ export class AcousticDemodulator {
             const searchPad = Math.round(0.014 * this.sampleRate);
             const searchStart = Math.max(0, predSyncA - searchPad);
             const searchEnd = predSyncA + searchPad;
-
-            if (this.buffer.length < searchEnd + this.symSamples + this.coreSamples) {
-              break;
-            }
+            if (this.buffer.length < searchEnd + this.symSamples + this.coreSamples) break;
 
             let bestOffset = predSyncA;
             let bestMargin = -1;
@@ -372,7 +495,7 @@ export class AcousticDemodulator {
 
             const vA = this._scoreExpectedDibits(bestOffset, this.syncDibits.A);
             const vB = this._scoreExpectedDibits(bestOffset + this.symSamples, this.syncDibits.B);
-            if (vA.score + vB.score >= chCount * 4.0) {
+            if (vA.score + vB.score >= this.profile.channelCount * 4.0) {
               this._lockAt(bestOffset, bestHits, 'CHIRP-MF', res.peakNorm);
               continue;
             }
@@ -380,17 +503,13 @@ export class AcousticDemodulator {
 
           this.scanCursor += this.mfStep;
         } else {
-          // Goertzel SyncA/SyncB fallback path
+          // Manual profile with Goertzel SyncA/SyncB fallback
+          const chCount = this.profile.channelCount;
+          const minChannelHits = Math.max(2, Math.ceil(chCount * 0.72));
           const needed = this.scanCursor + this.symSamples + this.coreSamples;
           if (this.buffer.length < needed) break;
 
-          const wIdle = this._analyzeWindow(this.scanCursor);
-          const quietSample = Math.max(1e-9, wIdle.avgNoise);
-          if (this.noiseFloor === 0) this.noiseFloor = quietSample * 1.2;
-          else if (quietSample < this.noiseFloor * 4) {
-            const alpha = quietSample < this.noiseFloor ? 0.08 : 0.015;
-            this.noiseFloor = (1 - alpha) * this.noiseFloor + alpha * quietSample;
-          }
+          this._updateNoiseFloor(this.scanCursor);
           this.idleWarmupFrames++;
           if (this.idleWarmupFrames < 3) {
             this.scanCursor += this.hopSamples;
@@ -475,9 +594,10 @@ export class AcousticDemodulator {
         this.headerInfo = hdr;
         const singleBodyBytes = (hdr.payloadLen + 1) * 2;
         this.expectedBodyByteCount = hdr.repeatBody ? singleBodyBytes * 2 : singleBodyBytes;
-        this.expectedBodyPhysCount = byteCountToPhysicalCount(this.expectedBodyByteCount, this.profileId);
+        this.expectedBodyPhysCount = byteCountToPhysicalCount(this.expectedBodyByteCount, this.activeProfileId);
         this.state = 'PAYLOAD';
       } else if (this.state === 'PAYLOAD') {
+        const chCount = this.profile.channelCount;
         let aborted = false;
         while (
           this.bodyByteLlrs.length < this.expectedBodyByteCount &&
@@ -535,7 +655,7 @@ export class AcousticDemodulator {
           durationMs,
           codedBps,
           channelSnrDb,
-          profileId: this.profileId,
+          profileId: this.activeProfileId,
           syncMethod: this.lastSyncMethod,
           matchPeak: this.lastMatchPeak
         });
@@ -548,7 +668,7 @@ export class AcousticDemodulator {
 
   _compactBuffer() {
     if (this.state !== 'IDLE') return;
-    const keepMargin = this.chirpSamples + this.symSamples * 2;
+    const keepMargin = this.maxChirpLen + this.symSamples * 2;
     if (this.scanCursor > keepMargin * 2) {
       const cut = this.scanCursor - keepMargin;
       this.buffer = this.buffer.slice(cut);

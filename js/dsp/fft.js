@@ -191,3 +191,78 @@ export function matchChirpInBlock(block, startIdx, blockLen, matcher) {
     peakToMean
   };
 }
+
+/**
+ * Runs multiple FFT Chirp Matched Filters over the SAME audio block using only
+ * ONE forward FFT and ONE prefix-energy pass (used by Smart Auto-Detect RX).
+ */
+export function matchChirpsMulti(block, startIdx, blockLen, matchers) {
+  if (!matchers || matchers.length === 0) return [];
+  const n = matchers[0].fftSize;
+  const re = new Float32Array(n);
+  const im = new Float32Array(n);
+
+  const end = Math.min(block.length, startIdx + blockLen);
+  const actualLen = end - startIdx;
+  for (let i = 0; i < actualLen; i++) {
+    re[i] = block[startIdx + i];
+  }
+
+  // Single shared forward FFT
+  fftComplex(re, im, false);
+
+  // Single shared prefix energy array
+  const prefixE = new Float64Array(actualLen + 1);
+  for (let i = 0; i < actualLen; i++) {
+    const v = block[startIdx + i];
+    prefixE[i + 1] = prefixE[i] + v * v;
+  }
+
+  const out = [];
+  const prodRe = new Float32Array(n);
+  const prodIm = new Float32Array(n);
+
+  for (let mIdx = 0; mIdx < matchers.length; mIdx++) {
+    const m = matchers[mIdx];
+    const tRe = m.conjRe;
+    const tIm = m.conjIm;
+    for (let i = 0; i < n; i++) {
+      const ar = re[i];
+      const ai = im[i];
+      prodRe[i] = ar * tRe[i] - ai * tIm[i];
+      prodIm[i] = ar * tIm[i] + ai * tRe[i];
+    }
+
+    fftComplex(prodRe, prodIm, true);
+
+    const maxLag = Math.max(0, actualLen - m.templateLen);
+    let bestLag = 0;
+    let bestAbs = 0;
+    let bestNorm = 0;
+    let meanAbs = 0;
+
+    for (let lag = 0; lag <= maxLag; lag++) {
+      const absVal = Math.abs(prodRe[lag]);
+      meanAbs += absVal;
+      const localE = prefixE[lag + m.templateLen] - prefixE[lag];
+      const denom = Math.sqrt(Math.max(1e-10, localE) * m.templateEnergy);
+      const norm = absVal / denom;
+      if (norm > bestNorm) {
+        bestNorm = norm;
+        bestAbs = absVal;
+        bestLag = lag;
+      }
+    }
+
+    const avgAbs = meanAbs / Math.max(1, maxLag + 1);
+    out.push({
+      id: m.id,
+      bestLag,
+      peakNorm: bestNorm,
+      peakToMean: bestAbs / Math.max(1e-10, avgAbs),
+      templateLen: m.templateLen
+    });
+  }
+
+  return out;
+}

@@ -8,6 +8,7 @@ Designed for the **Sriramik Science Exhibition (28 February 2027)** so visitors 
 
 ## Core Architecture & Experimental Features
 
+- **Smart Auto-Detect Receiver (Default ON):** Uses a single shared 16384-pt FFT to simultaneously scan all 3 chirp signatures (`2-Ch Long-Range`, `4-Ch Standard`, `8-Ch Turbo`), auto-calibrate the room noise floor, and switch channel count, symbol timing, and `2× MRC` decoding automatically with zero manual setup!
 - **Pure Ultrasonic Sweet Spot (`14.2–16.7 kHz`):** Operates above human speech, fan noise, and everyday room reverberation with zero-IMD linear peak normalization.
 - **3 Ultrasonic Transmission Profiles (in Settings → Experimental Features):**
   - **Silent 4-Ch (Default):** `14.6–16.5 kHz`, 4 parallel Gray-coded channels, `222 coded bps`.

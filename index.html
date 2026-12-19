@@ -61,8 +61,11 @@
         <span class="status-dot" id="dot-mic"></span>
         <span id="label-mic">Start Mic Receiver</span>
       </button>
-      <button id="chip-profile" class="chip selected" type="button" title="Cycle ultrasonic profile (4-Ch, 2-Ch Long-Range, 8-Ch Turbo)">
-        <span id="label-profile">Silent 4-Ch (Balanced)</span>
+      <button id="chip-auto-rx" class="chip success" type="button" title="Receiver auto-detects 2-Ch, 4-Ch, or 8-Ch transmitters automatically">
+        <span id="label-auto-rx">RX: Auto Detect</span>
+      </button>
+      <button id="chip-profile" class="chip selected" type="button" title="Cycle your transmitter (TX) ultrasonic profile">
+        <span id="label-profile">TX: Silent 4-Ch</span>
       </button>
       <button id="chip-self-test" class="chip" type="button" title="Run acoustic or digital loopback self-test">
         Loopback Test
@@ -314,7 +317,7 @@
         <div class="exp-title">🧪 Experimental Features</div>
 
         <div style="margin-bottom:10px;">
-          <div style="font-weight:600;font-size:0.84rem;margin-bottom:6px;">Ultrasonic Transmission Profile</div>
+          <div style="font-weight:600;font-size:0.84rem;margin-bottom:6px;">Transmitter (TX) Profile</div>
           <div class="segmented-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
             <button class="segmented-btn active" data-profile-choice="standard" type="button">4-Ch Fast</button>
             <button class="segmented-btn" data-profile-choice="longrange" type="button">2-Ch Range</button>
@@ -323,6 +326,17 @@
           <div id="profile-desc" style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);margin-top:4px;">
             Balanced 4-channel ultrasonic link (14.6–16.5 kHz, 222 coded bps).
           </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div style="font-weight:600;font-size:0.84rem;">Smart Auto-Detect RX (Default)</div>
+            <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Automatically detects 2-Ch, 4-Ch, or 8-Ch &amp; 2× MRC</div>
+          </div>
+          <label class="m3-switch">
+            <input id="exp-auto-detect" type="checkbox" checked />
+            <span class="m3-switch-track"></span>
+          </label>
         </div>
 
         <div class="setting-row">
