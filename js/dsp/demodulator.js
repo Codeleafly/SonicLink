@@ -185,6 +185,7 @@ export class AcousticDemodulator {
     this.lastSyncMethod = 'NONE';
     this.lastMatchPeak = 0;
     this.lastAbortAdvanceCursor = 0;
+    this.freqOffsetHz = 0;
 
     this.hpfX1 = 0; this.hpfY1 = 0;
     this.hpfX2 = 0; this.hpfY2 = 0;
@@ -229,10 +230,11 @@ export class AcousticDemodulator {
     this._compactBuffer();
   }
 
-  _analyzeWindow(startIdx, tbl = null) {
+  _analyzeWindow(startIdx, tbl = null, freqOffsetHz = this.freqOffsetHz) {
     const pTbl = tbl || this.profileTables[this.activeProfileId];
     const chCount = pTbl.profile.channelCount;
     const coreSamples = pTbl.coreSamples;
+    const df = Number.isFinite(freqOffsetHz) ? freqOffsetHz : 0;
     const llrs = new Float32Array(chCount * 2);
     const channelSnrDb = new Array(chCount).fill(0);
     let sigSum = 0;
@@ -250,7 +252,7 @@ export class AcousticDemodulator {
           this.buffer,
           startIdx,
           coreSamples,
-          chFreqs[t],
+          chFreqs[t] + df,
           this.sampleRate
         );
         p[t] = val;
@@ -306,10 +308,11 @@ export class AcousticDemodulator {
     }
   }
 
-  _scoreExpectedDibits(startIdx, expectedDibits, tbl = null) {
+  _scoreExpectedDibits(startIdx, expectedDibits, tbl = null, freqOffsetHz = 0) {
     const pTbl = tbl || this.profileTables[this.activeProfileId];
     const chCount = pTbl.profile.channelCount;
     const coreSamples = pTbl.coreSamples;
+    const df = Number.isFinite(freqOffsetHz) ? freqOffsetHz : 0;
     let score = 0;
     let energyMargin = 0;
     let hits = 0;
@@ -325,7 +328,7 @@ export class AcousticDemodulator {
           this.buffer,
           startIdx,
           coreSamples,
-          chFreqs[t],
+          chFreqs[t] + df,
           this.sampleRate
         );
         if (t === targetTone) targetPow = p;
@@ -342,6 +345,66 @@ export class AcousticDemodulator {
     return { score, energyMargin, hits };
   }
 
+  /**
+   * Fine carrier frequency-offset estimator (±24 Hz in 6 Hz steps).
+   * Evaluates SyncA + SyncB matched energy margin and only adopts a shift
+   * when it beats df = 0 by >4% to prevent false drift on clean stationary links.
+   */
+  _estimateFreqOffset(bestOffset, tbl = null) {
+    const pTbl = tbl || this.profileTables[this.activeProfileId];
+    const symB = bestOffset + pTbl.symSamples;
+    if (bestOffset < 0 || symB + pTbl.coreSamples > this.buffer.length) {
+      return 0;
+    }
+
+    const zeroA = this._scoreExpectedDibits(bestOffset, pTbl.syncDibits.A, pTbl, 0);
+    const zeroB = this._scoreExpectedDibits(symB, pTbl.syncDibits.B, pTbl, 0);
+    const zeroMargin = zeroA.energyMargin + zeroB.energyMargin;
+
+    let bestDf = 0;
+    let bestMargin = zeroMargin;
+
+    const offsets = [-24, -18, -12, -6, 6, 12, 18, 24];
+    for (let i = 0; i < offsets.length; i++) {
+      const df = offsets[i];
+      const sA = this._scoreExpectedDibits(bestOffset, pTbl.syncDibits.A, pTbl, df);
+      const sB = this._scoreExpectedDibits(symB, pTbl.syncDibits.B, pTbl, df);
+      const margin = sA.energyMargin + sB.energyMargin;
+      if (margin > bestMargin) {
+        bestMargin = margin;
+        bestDf = df;
+      }
+    }
+
+    if (bestDf !== 0 && zeroMargin > 0 && bestMargin > zeroMargin * 1.04) {
+      return bestDf;
+    }
+    return 0;
+  }
+
+  _refineOffsetWithDrift(initialOffset, searchStart, searchEnd, tbl, freqOffsetHz) {
+    if (freqOffsetHz === 0) return initialOffset;
+    const pTbl = tbl || this.profileTables[this.activeProfileId];
+    // Widen past ±4.5 ms so drift-compensated alignment can escape early gap locks
+    const pad = Math.round(0.016 * this.sampleRate);
+    const lo = Math.max(searchStart, initialOffset - pad);
+    const hi = Math.min(searchEnd, initialOffset + pad);
+    let bestOffset = initialOffset;
+    let bestMargin = -1;
+
+    for (let pos = lo; pos <= hi; pos += this.fineStep) {
+      if (pos + pTbl.symSamples + pTbl.coreSamples > this.buffer.length) break;
+      const sA = this._scoreExpectedDibits(pos, pTbl.syncDibits.A, pTbl, freqOffsetHz);
+      const sB = this._scoreExpectedDibits(pos + pTbl.symSamples, pTbl.syncDibits.B, pTbl, freqOffsetHz);
+      const margin = sA.energyMargin + sB.energyMargin;
+      if (margin > bestMargin) {
+        bestMargin = margin;
+        bestOffset = pos;
+      }
+    }
+    return bestOffset;
+  }
+
   _recordCsi(channelSnrDb) {
     for (let c = 0; c < channelSnrDb.length; c++) {
       this.channelSnrAccum[c] += channelSnrDb[c];
@@ -354,7 +417,7 @@ export class AcousticDemodulator {
   }
 
   _updateNoiseFloor(startIdx) {
-    const wIdle = this._analyzeWindow(startIdx);
+    const wIdle = this._analyzeWindow(startIdx, null, 0);
     const quietSample = Math.max(1e-9, wIdle.avgNoise);
     if (this.noiseFloor === 0) {
       this.noiseFloor = quietSample * 1.2;
@@ -364,7 +427,7 @@ export class AcousticDemodulator {
     }
   }
 
-  _lockAt(bestOffset, syncHits, method, matchPeak = 0) {
+  _lockAt(bestOffset, syncHits, method, matchPeak = 0, freqOffsetHz = 0) {
     this.state = 'HEADER';
     this.triggerCursor = this.scanCursor;
     this.nextSymStart = bestOffset + 2 * this.symSamples;
@@ -380,6 +443,7 @@ export class AcousticDemodulator {
     this.channelSnrCount = 0;
     this.lastSyncMethod = method;
     this.lastMatchPeak = Number(matchPeak.toFixed(2));
+    this.freqOffsetHz = Number.isFinite(freqOffsetHz) ? Math.round(freqOffsetHz) : 0;
     // Advance past the matched chirp on abort so the same failing chirp never loops
     this.lastAbortAdvanceCursor =
       method === 'AUTO-MF' || method === 'CHIRP-MF'
@@ -389,9 +453,11 @@ export class AcousticDemodulator {
       profileId: this.activeProfileId,
       syncHits,
       method,
-      matchPeak: this.lastMatchPeak
+      matchPeak: this.lastMatchPeak,
+      freqOffsetHz: this.freqOffsetHz
     });
-    this.onDebug(`SYNC [${method} → ${this.activeProfileId}] hits=${syncHits}/${this.profile.channelCount * 2} corr=${this.lastMatchPeak}`);
+    const dfTag = this.freqOffsetHz !== 0 ? ` df=${this.freqOffsetHz > 0 ? '+' : ''}${this.freqOffsetHz}Hz` : '';
+    this.onDebug(`SYNC [${method} → ${this.activeProfileId}] hits=${syncHits}/${this.profile.channelCount * 2} corr=${this.lastMatchPeak}${dfTag}`);
   }
 
   _process() {
@@ -448,8 +514,10 @@ export class AcousticDemodulator {
                 }
               }
 
-              const vA = this._scoreExpectedDibits(bestOffset, tbl.syncDibits.A, tbl);
-              const vB = this._scoreExpectedDibits(bestOffset + tbl.symSamples, tbl.syncDibits.B, tbl);
+              const estDf = this._estimateFreqOffset(bestOffset, tbl);
+              const refinedOffset = this._refineOffsetWithDrift(bestOffset, searchStart, searchEnd, tbl, estDf);
+              const vA = this._scoreExpectedDibits(refinedOffset, tbl.syncDibits.A, tbl, estDf);
+              const vB = this._scoreExpectedDibits(refinedOffset + tbl.symSamples, tbl.syncDibits.B, tbl, estDf);
               const scoreSum = vA.score + vB.score;
 
               if (scoreSum >= chCount * 3.8) {
@@ -458,10 +526,11 @@ export class AcousticDemodulator {
                 if (!winner || confidence > winner.confidence) {
                   winner = {
                     id: cand.id,
-                    bestOffset,
-                    bestHits,
+                    bestOffset: refinedOffset,
+                    bestHits: estDf !== 0 ? vA.hits + vB.hits : bestHits,
                     peakNorm: cand.peakNorm,
-                    confidence
+                    confidence,
+                    freqOffsetHz: estDf
                   };
                 }
               }
@@ -470,7 +539,7 @@ export class AcousticDemodulator {
             if (winner) {
               this._activateRuntimeProfile(winner.id);
               this.onAutoDetected(winner.id, winner.peakNorm);
-              this._lockAt(winner.bestOffset, winner.bestHits, 'AUTO-MF', winner.peakNorm);
+              this._lockAt(winner.bestOffset, winner.bestHits, 'AUTO-MF', winner.peakNorm, winner.freqOffsetHz);
               continue;
             }
           }
@@ -505,10 +574,18 @@ export class AcousticDemodulator {
               }
             }
 
-            const vA = this._scoreExpectedDibits(bestOffset, this.syncDibits.A);
-            const vB = this._scoreExpectedDibits(bestOffset + this.symSamples, this.syncDibits.B);
+            const estDf = this._estimateFreqOffset(bestOffset);
+            const refinedOffset = this._refineOffsetWithDrift(bestOffset, searchStart, searchEnd, null, estDf);
+            const vA = this._scoreExpectedDibits(refinedOffset, this.syncDibits.A, null, estDf);
+            const vB = this._scoreExpectedDibits(refinedOffset + this.symSamples, this.syncDibits.B, null, estDf);
             if (vA.score + vB.score >= this.profile.channelCount * 4.0) {
-              this._lockAt(bestOffset, bestHits, 'CHIRP-MF', res.peakNorm);
+              this._lockAt(
+                refinedOffset,
+                estDf !== 0 ? vA.hits + vB.hits : bestHits,
+                'CHIRP-MF',
+                res.peakNorm,
+                estDf
+              );
               continue;
             }
           }
@@ -553,10 +630,13 @@ export class AcousticDemodulator {
               }
             }
 
-            const vA = this._scoreExpectedDibits(bestOffset, this.syncDibits.A);
-            const wB = this._scoreExpectedDibits(bestOffset, this.syncDibits.B);
-            const vB = this._scoreExpectedDibits(bestOffset + this.symSamples, this.syncDibits.B);
-            const wA = this._scoreExpectedDibits(bestOffset + this.symSamples, this.syncDibits.A);
+            const estDf = this._estimateFreqOffset(bestOffset);
+            const refinedOffset = this._refineOffsetWithDrift(bestOffset, searchStart, searchEnd, null, estDf);
+            const vA = this._scoreExpectedDibits(refinedOffset, this.syncDibits.A, null, estDf);
+            const wB = this._scoreExpectedDibits(refinedOffset, this.syncDibits.B, null, estDf);
+            const vB = this._scoreExpectedDibits(refinedOffset + this.symSamples, this.syncDibits.B, null, estDf);
+            const wA = this._scoreExpectedDibits(refinedOffset + this.symSamples, this.syncDibits.A, null, estDf);
+            const finalHits = estDf !== 0 ? vA.hits + vB.hits : bestHits;
 
             const distinct =
               vA.score >= chCount * 2.6 &&
@@ -564,8 +644,8 @@ export class AcousticDemodulator {
               vA.score > wB.score * 1.3 &&
               vB.score > wA.score * 1.3;
 
-            if (bestHits >= minChannelHits * 2 && distinct) {
-              this._lockAt(bestOffset, bestHits, 'GOERTZEL', 0);
+            if (finalHits >= minChannelHits * 2 && distinct) {
+              this._lockAt(refinedOffset, finalHits, 'GOERTZEL', 0, estDf);
               continue;
             }
           }
@@ -615,6 +695,7 @@ export class AcousticDemodulator {
             syncMethod: this.lastSyncMethod
           });
           this.onDebug(`HEADER ABORT len=${hdr.payloadLen} dblErr=${hdr.doubleErrors} snr=${avgHeaderSnr.toFixed(1)}dB`);
+          this.freqOffsetHz = 0;
           this.scanCursor = Math.max(this.triggerCursor + this.hopSamples, this.lastAbortAdvanceCursor);
           this.state = 'IDLE';
           continue;
@@ -659,6 +740,7 @@ export class AcousticDemodulator {
                 syncMethod: this.lastSyncMethod
               });
               this.onDebug(`PAYLOAD ABORT weak_syms=5 snr=${avgAbortSnr.toFixed(1)}dB type=${this.headerInfo?.packetType ?? '?'}`);
+              this.freqOffsetHz = 0;
               this.scanCursor = Math.max(this.triggerCursor + this.hopSamples, this.lastAbortAdvanceCursor);
               this.state = 'IDLE';
               aborted = true;
@@ -704,6 +786,7 @@ export class AcousticDemodulator {
           ? (!decoded.crcValid ? NACK_REASON.CRC_FAIL : NACK_REASON.HEADER_FAIL)
           : null;
 
+        const packetFreqOffsetHz = this.freqOffsetHz;
         this.onPacket({
           ...decoded,
           reasonCode: decoded.reasonCode ?? failReasonCode,
@@ -715,9 +798,11 @@ export class AcousticDemodulator {
           channelSnrDb,
           profileId: this.activeProfileId,
           syncMethod: this.lastSyncMethod,
-          matchPeak: this.lastMatchPeak
+          matchPeak: this.lastMatchPeak,
+          freqOffsetHz: packetFreqOffsetHz
         });
 
+        this.freqOffsetHz = 0;
         this.scanCursor = this.nextSymStart;
         this.state = 'IDLE';
       }

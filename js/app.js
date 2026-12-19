@@ -19,6 +19,7 @@ import {
   ArqSessionTracker
 } from './protocol/arq.js';
 import { getProfile, estimateTxStats } from './dsp/config.js';
+import { evaluateLinkQuality } from './dsp/link-quality.js';
 import { modulatePacket, shiftUltrasonicToAudible } from './dsp/modulator.js';
 import { AcousticDemodulator } from './dsp/demodulator.js';
 import { AcousticAudioEngine } from './audio/engine.js';
@@ -73,11 +74,17 @@ class SonicLinkApp {
     this.totalFixedBits = 0;
     this._lastLevelUiTime = 0;
     this.debugLines = [];
+    this.recommendedProfileId = this.profileId;
+    this._lastNoiseFloorDbfs = null;
+    this._lastChannelSnrDb = [];
+    this._stressRunning = false;
+    this.stats = this._createEmptyStats();
 
     this.themeManager = new ThemeManager();
     this.chatUI = new ChatFeedUI(document.getElementById('chat-feed'));
     this.visualizer = new WaveLabVisualizer({
       spectrumCanvas: document.getElementById('canvas-spectrum'),
+      waterfallCanvas: document.getElementById('canvas-waterfall'),
       waveCanvas: document.getElementById('canvas-wave'),
       profileId: this.profileId
     });
@@ -93,6 +100,13 @@ class SonicLinkApp {
         document.getElementById('label-auto-rx').textContent = `RX: Auto → ${detProfile.channelCount}-Ch`;
       },
       onInputLevel: (dbfs) => {
+        if (this.demodulator.state === 'IDLE' && Number.isFinite(dbfs)) {
+          this._lastNoiseFloorDbfs = this._lastNoiseFloorDbfs === null
+            ? dbfs
+            : (dbfs < this._lastNoiseFloorDbfs
+              ? 0.85 * this._lastNoiseFloorDbfs + 0.15 * dbfs
+              : 0.96 * this._lastNoiseFloorDbfs + 0.04 * dbfs);
+        }
         const now = performance.now();
         if (now - this._lastLevelUiTime < 140) return;
         this._lastLevelUiTime = now;
@@ -103,11 +117,18 @@ class SonicLinkApp {
         el.style.color = rounded < -62
           ? 'var(--md-sys-color-warning)'
           : 'var(--md-sys-color-primary)';
+        this._updateLinkAdvisor();
       },
-      onCsiUpdate: (csi) => this.visualizer.updateCsi(csi),
+      onCsiUpdate: (csi) => {
+        this._lastChannelSnrDb = csi;
+        this.visualizer.updateCsi(csi);
+      },
       onDebug: (msg) => this._appendDebug(msg),
-      onSync: ({ method }) => {
-        document.getElementById('lab-rx-state').textContent = `LOCKED (${method})`;
+      onSync: ({ method, freqOffsetHz }) => {
+        const dfStr = Number.isFinite(freqOffsetHz) && Math.abs(freqOffsetHz) >= 4
+          ? ` · Δf ${freqOffsetHz > 0 ? '+' : ''}${Math.round(freqOffsetHz)}Hz`
+          : '';
+        document.getElementById('lab-rx-state').textContent = `LOCKED (${method}${dfStr})`;
       },
       onProgress: ({ receivedSymbols, totalSymbols, snrDb }) => {
         document.getElementById('lab-rx-state').textContent = `DECODING ${receivedSymbols}/${totalSymbols}`;
@@ -161,44 +182,206 @@ class SonicLinkApp {
     this._updateArqSettingsUI();
     this._refreshComposerEstimate();
     this._updateDebugVisibility();
+    this._updateSessionStatsUI();
+    this._updateLinkAdvisor();
     this.visualizer.start();
 
     this.chatUI.addSystemMessage(
-      'Welcome to SonicLink v0.0.2! Smart Auto-Detect RX and Two-Way Auto-ARQ (when Mic is ON) are ready — receive 2-Ch, 4-Ch, or 8-Ch waves automatically!'
+      'Welcome to SonicLink v0.0.2! Smart Auto-Detect RX, Carrier Drift Compensation, and Two-Way Auto-ARQ (when Mic is ON) are ready — receive 2-Ch, 4-Ch, or 8-Ch waves automatically!'
     );
-    this._consumePendingSonarMessage();
   }
 
-  _consumePendingSonarMessage() {
-    const PENDING_KEY = 'soniclink-pending-sonar-msg';
-    try {
-      const pending = localStorage.getItem(PENDING_KEY);
-      if (!pending) return;
-      localStorage.removeItem(PENDING_KEY);
-      const trimmed = pending.trim();
-      if (!trimmed) return;
-      const encoder = new TextEncoder();
-      let safeText = '';
-      let byteCount = 0;
-      for (const ch of trimmed) {
-        if (safeText.length + ch.length > 140) break;
-        const chBytes = encoder.encode(ch).length;
-        if (byteCount + chBytes > 180) break;
-        safeText += ch;
-        byteCount += chBytes;
+  _createEmptyStats() {
+    return {
+      okCount: 0,
+      failCount: 0,
+      arqRetries: 0,
+      snrSum: 0,
+      snrCount: 0,
+      fixedSum: 0,
+      bestEffectiveBps: 0,
+      csvRows: []
+    };
+  }
+
+  _recordTelemetryEvent(row) {
+    const entry = {
+      timestamp: new Date().toISOString(),
+      event: row.event || 'RX_OK',
+      profile: row.profile || this.profileId,
+      channelCount: row.channelCount ?? getProfile(row.profile || this.profileId).channelCount,
+      syncMethod: row.syncMethod || '',
+      snrDb: Number.isFinite(row.snrDb) ? Number(row.snrDb.toFixed(1)) : '',
+      freqOffsetHz: Number.isFinite(row.freqOffsetHz) ? Math.round(row.freqOffsetHz) : 0,
+      codedBps: Number.isFinite(row.codedBps) ? Math.round(row.codedBps) : '',
+      effectiveBps: Number.isFinite(row.effectiveBps) ? Math.round(row.effectiveBps) : '',
+      correctedBits: Number.isFinite(row.correctedBits) ? row.correctedBits : 0,
+      softRescued: Number.isFinite(row.softRescued) ? row.softRescued : 0,
+      crcValid: typeof row.crcValid === 'boolean' ? row.crcValid : '',
+      retries: Number.isFinite(row.retries) ? row.retries : 0,
+      mrcPayload: Boolean(row.mrcPayload)
+    };
+
+    this.stats.csvRows.push(entry);
+    if (this.stats.csvRows.length > 500) this.stats.csvRows.shift();
+
+    if (entry.event === 'RX_OK' || entry.event === 'STRESS_OK') {
+      this.stats.okCount++;
+      this.stats.fixedSum += entry.correctedBits;
+      if (Number.isFinite(row.snrDb)) {
+        this.stats.snrSum += row.snrDb;
+        this.stats.snrCount++;
       }
-      if (!safeText) return;
-      const msgInput = document.getElementById('msg-input');
-      if (!msgInput) return;
-      msgInput.value = safeText;
-      msgInput.style.height = 'auto';
-      msgInput.style.height = `${Math.min(96, msgInput.scrollHeight)}px`;
-      this._refreshComposerEstimate();
-      msgInput.focus();
-      showSnackbar('SonarRoom reading loaded! Tap Send to beam it via sound.', 3600);
-    } catch (_) {
-      // Ignore storage access errors
+      if (Number.isFinite(row.effectiveBps) && row.effectiveBps > this.stats.bestEffectiveBps) {
+        this.stats.bestEffectiveBps = Math.round(row.effectiveBps);
+      }
+    } else if (entry.event === 'CRC_FAIL' || entry.event === 'HEADER_FAIL' || entry.event === 'WEAK_SIGNAL' || entry.event === 'STRESS_FAIL') {
+      this.stats.failCount++;
+      if (Number.isFinite(row.snrDb)) {
+        this.stats.snrSum += row.snrDb;
+        this.stats.snrCount++;
+      }
+    } else if (entry.event === 'ARQ_RETRY') {
+      this.stats.arqRetries++;
     }
+
+    this._updateSessionStatsUI();
+    this._updateLinkAdvisor();
+  }
+
+  _updateSessionStatsUI() {
+    const total = this.stats.okCount + this.stats.failCount;
+    const rateEl = document.getElementById('stat-success-rate');
+    const snrEl = document.getElementById('stat-avg-snr');
+    const retryEl = document.getElementById('stat-arq-retries');
+    const bpsEl = document.getElementById('stat-best-bps');
+    const countEl = document.getElementById('stats-row-count');
+
+    if (rateEl) rateEl.textContent = total > 0 ? `${Math.round((this.stats.okCount / total) * 100)}%` : '--%';
+    if (snrEl) snrEl.textContent = this.stats.snrCount > 0 ? `${(this.stats.snrSum / this.stats.snrCount).toFixed(1)} dB` : '-- dB';
+    if (retryEl) retryEl.textContent = String(this.stats.arqRetries);
+    if (bpsEl) bpsEl.textContent = this.stats.bestEffectiveBps > 0 ? `${this.stats.bestEffectiveBps} bps` : '-- bps';
+    if (countEl) countEl.textContent = `${this.stats.csvRows.length} event${this.stats.csvRows.length === 1 ? '' : 's'}`;
+  }
+
+  _updateLinkAdvisor() {
+    const scoreEl = document.getElementById('advisor-score');
+    const gradeEl = document.getElementById('advisor-grade-pill');
+    const noiseEl = document.getElementById('advisor-noise');
+    const tiltEl = document.getElementById('advisor-tilt');
+    const recEl = document.getElementById('advisor-rec-tag');
+    const reasonEl = document.getElementById('advisor-reason');
+    const btnEl = document.getElementById('btn-use-recommended');
+    if (!scoreEl || !gradeEl || !btnEl) return;
+
+    const total = this.stats.okCount + this.stats.failCount;
+    const hasData = total > 0 || this._lastChannelSnrDb.length > 0 || this._lastNoiseFloorDbfs !== null;
+    if (!hasData) {
+      scoreEl.textContent = '--';
+      gradeEl.textContent = 'Waiting';
+      gradeEl.className = 'advisor-pill neutral';
+      if (noiseEl) noiseEl.textContent = 'Room: --';
+      if (tiltEl) tiltEl.textContent = 'Tilt: -- dB';
+      if (recEl) recEl.textContent = `Rec: ${getProfile(this.profileId).channelCount}-Ch`;
+      if (reasonEl) reasonEl.textContent = 'Send, receive, or run Stress Test to evaluate live acoustic conditions.';
+      btnEl.disabled = true;
+      btnEl.textContent = 'Use Recommended';
+      return;
+    }
+
+    const avgSnr = this.stats.snrCount > 0 ? this.stats.snrSum / this.stats.snrCount : null;
+    const successRatePct = total > 0 ? (this.stats.okCount / total) * 100 : null;
+    const avgFixedBits = this.stats.okCount > 0 ? this.stats.fixedSum / this.stats.okCount : 0;
+
+    const advice = evaluateLinkQuality({
+      snrDb: avgSnr,
+      channelSnrDb: this._lastChannelSnrDb,
+      noiseFloorDbfs: this._lastNoiseFloorDbfs,
+      successRatePct,
+      avgFixedBits
+    });
+
+    this.recommendedProfileId = advice.recommendedProfile;
+    const recProfile = getProfile(advice.recommendedProfile);
+
+    scoreEl.textContent = String(advice.score);
+    gradeEl.textContent = advice.grade;
+    gradeEl.className = `advisor-pill ${advice.grade.toLowerCase()}`;
+    if (noiseEl) noiseEl.textContent = `Room: ${advice.roomNoise}`;
+    if (tiltEl) tiltEl.textContent = `Tilt: ${advice.channelTiltDb.toFixed(1)} dB`;
+    if (recEl) {
+      recEl.textContent = `Rec: ${recProfile.channelCount}-Ch ${recProfile.id === 'longrange' ? 'Range' : recProfile.id === 'turbo8' ? 'Turbo' : 'Fast'}`;
+    }
+    if (reasonEl) reasonEl.textContent = advice.reason;
+
+    const alreadyUsing = this.profileId === advice.recommendedProfile;
+    btnEl.disabled = alreadyUsing;
+    btnEl.textContent = alreadyUsing
+      ? `Active (${recProfile.channelCount}-Ch)`
+      : `Use Recommended (${recProfile.channelCount}-Ch)`;
+  }
+
+  _exportSessionCsv() {
+    if (this.stats.csvRows.length === 0) {
+      showSnackbar('No telemetry events yet — send a packet or run Stress Test first.');
+      return;
+    }
+    const headers = [
+      'timestamp',
+      'event',
+      'profile',
+      'channelCount',
+      'syncMethod',
+      'snrDb',
+      'freqOffsetHz',
+      'codedBps',
+      'effectiveBps',
+      'correctedBits',
+      'softRescued',
+      'crcValid',
+      'retries',
+      'mrcPayload'
+    ];
+    const escapeCsv = (val) => {
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        return String(val);
+      }
+      let s = String(val ?? '');
+      // Neutralize spreadsheet formula prefixes on non-numeric strings
+      if (/^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [headers.join(',')];
+    for (const row of this.stats.csvRows) {
+      lines.push(headers.map((k) => escapeCsv(row[k])).join(','));
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `soniclink-telemetry-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showSnackbar(`Exported ${this.stats.csvRows.length} telemetry row(s) to CSV.`);
+  }
+
+  _resetSessionStats() {
+    this.stats = this._createEmptyStats();
+    this._lastChannelSnrDb = [];
+    this.packetsOkCount = 0;
+    this.totalFixedBits = 0;
+    document.getElementById('metric-fixed').textContent = '0';
+    document.getElementById('metric-packets').textContent = '0';
+    document.getElementById('metric-snr').textContent = '-- dB';
+    document.getElementById('metric-bps').textContent = '-- bps';
+    this.visualizer.clearWaterfall(true);
+    this._updateSessionStatsUI();
+    this._updateLinkAdvisor();
+    showSnackbar('Session telemetry stats reset.');
   }
 
   _readBool(key, fallback) {
@@ -362,6 +545,24 @@ class SonicLinkApp {
       this.debugLines = [];
       const out = document.getElementById('debug-log-output');
       if (out) out.textContent = 'Log cleared.';
+    });
+
+    document.getElementById('btn-use-recommended')?.addEventListener('click', () => {
+      if (this.recommendedProfileId && this.recommendedProfileId !== this.profileId) {
+        this._setProfile(this.recommendedProfileId);
+      }
+    });
+
+    document.getElementById('btn-stress-test')?.addEventListener('click', () => {
+      this._runStressTestDriftVoice();
+    });
+
+    document.getElementById('btn-export-csv')?.addEventListener('click', () => {
+      this._exportSessionCsv();
+    });
+
+    document.getElementById('btn-reset-stats')?.addEventListener('click', () => {
+      this._resetSessionStats();
     });
 
     const gainSlider = document.getElementById('setting-gain');
@@ -586,6 +787,7 @@ class SonicLinkApp {
     this._updateProfileUI();
     this._updateAutoRxUI();
     this._refreshComposerEstimate();
+    this._updateLinkAdvisor();
     showSnackbar(`TX Profile: ${profile.label}`);
   }
 
@@ -773,6 +975,13 @@ class SonicLinkApp {
       mrcPayloadUsed: decision.repeatBody
     });
 
+    this._recordTelemetryEvent({
+      event: 'ARQ_RETRY',
+      profile: decision.profileId,
+      retries: decision.retryNum,
+      mrcPayload: decision.repeatBody
+    });
+
     try {
       const retryPkt = encodePacket(pending.text, this.senderId, 0, {
         repeatBody: pending.repeatBody,
@@ -802,6 +1011,16 @@ class SonicLinkApp {
   }
 
   _handleDemodError(reason, errorMeta) {
+    if (errorMeta) {
+      this._recordTelemetryEvent({
+        event: errorMeta.reasonLabel || 'HEADER_FAIL',
+        profile: errorMeta.profileId || this.profileId,
+        syncMethod: errorMeta.syncMethod || '',
+        snrDb: errorMeta.avgSnrDb,
+        crcValid: false,
+        mrcPayload: Boolean(errorMeta.repeatBody)
+      });
+    }
     if (!this._isArqActive()) return;
     if (!errorMeta) return;
     if (performance.now() < this._loopbackSuppressNackUntil) {
@@ -832,7 +1051,7 @@ class SonicLinkApp {
     const text = input.value.trim();
     if (!text) return;
 
-    if (this.audioEngine.isTransmitting || this._arqReplyInFlight) {
+    if (this.audioEngine.isTransmitting || this._arqReplyInFlight || this._stressRunning) {
       showSnackbar('Transmitter busy — wait for the current wave to finish.');
       return;
     }
@@ -936,7 +1155,7 @@ class SonicLinkApp {
   }
 
   async _runLoopbackTest() {
-    if (this.audioEngine.isTransmitting || this._arqReplyInFlight) {
+    if (this.audioEngine.isTransmitting || this._arqReplyInFlight || this._stressRunning) {
       showSnackbar('Transmitter busy — wait for the current wave to finish.');
       return;
     }
@@ -981,7 +1200,9 @@ class SonicLinkApp {
         const detProfile = getProfile(detectedId);
         this.visualizer.setProfile(detectedId);
         document.getElementById('lab-band-tag').textContent = `${detProfile.shortTag} (AUTO)`;
-        document.getElementById('label-auto-rx').textContent = `RX: Auto → ${detProfile.channelCount}-Ch`;
+        if (this.exp.autoDetect) {
+          document.getElementById('label-auto-rx').textContent = `RX: Auto → ${detProfile.channelCount}-Ch`;
+        }
       },
       onDebug: (msg) => this._appendDebug(`[SIM] ${msg}`),
       onPacket: (res) => this._handleDecodedPacket({ ...res, isSim: true })
@@ -989,6 +1210,131 @@ class SonicLinkApp {
 
     for (let i = 0; i < noisy.length; i += 512) {
       simDemod.pushSamples(noisy.subarray(i, Math.min(noisy.length, i + 512)));
+    }
+  }
+
+  async _runStressTestDriftVoice() {
+    if (this._stressRunning) return;
+    if (this.audioEngine.isTransmitting || this._arqReplyInFlight || this.pendingTx) {
+      showSnackbar('Link busy (active TX / ARQ) — wait before running Stress Test.');
+      return;
+    }
+    this._stressRunning = true;
+    const prevSampleRate = this.visualizer.sampleRate;
+    const btn = document.getElementById('btn-stress-test');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Running Stress Test...';
+    }
+
+    try {
+      const sr = 48000;
+      const profileId = this.profileId;
+      const profile = getProfile(profileId);
+      const driftHz = 16;
+      const centerHz = (profile.chirpStartHz + profile.chirpEndHz) * 0.5;
+      const resampleRate = 1 + driftHz / centerHz;
+      const sampleMsg = 'SonicLink Drift+Voice OK!';
+      const pkt = encodePacket(sampleMsg, this.senderId, 0, { repeatBody: this.exp.repeatBody });
+      this.visualizer.updatePipeline(buildPipelineInspect(pkt, profileId));
+      this.visualizer.setSampleRate(sr);
+      this.visualizer.clearWaterfall(true);
+
+      const mod = modulatePacket(pkt.symbols, { sampleRate: sr, profileId, gain: 0.58 });
+      const shiftedLen = Math.max(1, Math.floor((mod.samples.length - 1) / resampleRate));
+      const shifted = new Float32Array(shiftedLen);
+      for (let i = 0; i < shiftedLen; i++) {
+        const srcPos = i * resampleRate;
+        const idx = Math.floor(srcPos);
+        const frac = srcPos - idx;
+        shifted[i] = mod.samples[idx] + frac * ((mod.samples[idx + 1] ?? 0) - mod.samples[idx]);
+      }
+
+      const prePad = Math.round(0.08 * sr);
+      const postPad = Math.round(0.18 * sr);
+      const echoDelay = Math.round(0.042 * sr);
+      const totalLen = prePad + shifted.length + echoDelay + postPad;
+      const channel = new Float32Array(totalLen);
+
+      for (let i = 0; i < totalLen; i++) {
+        const sIdx = i - prePad;
+        const eIdx = sIdx - echoDelay;
+        const direct = sIdx >= 0 && sIdx < shifted.length ? shifted[sIdx] * 0.65 : 0;
+        const echo = eIdx >= 0 && eIdx < shifted.length ? shifted[eIdx] * 0.24 : 0;
+        const t = i / sr;
+        const voice =
+          0.18 * Math.sin(2 * Math.PI * 800 * t) +
+          0.10 * Math.sin(2 * Math.PI * 2200 * t);
+        const noise = (Math.random() - 0.5) * 0.03;
+        channel[i] = direct + echo + voice + noise;
+      }
+
+      showSnackbar(`Stress Test: ${profile.channelCount}-Ch +${driftHz}Hz drift + voice + echo...`, 2600);
+      this._appendDebug(
+        `[STRESS] Start profile=${profileId} drift=+${driftHz}Hz voice=800+2200Hz echo=42ms`
+      );
+
+      let sawPacket = false;
+      const simDemod = new AcousticDemodulator({
+        sampleRate: sr,
+        profileId,
+        autoDetect: true,
+        useMatchedFilter: true,
+        onAutoDetected: (detectedId) => {
+          const detProfile = getProfile(detectedId);
+          this.visualizer.setProfile(detectedId);
+          document.getElementById('lab-band-tag').textContent = `${detProfile.shortTag} (AUTO)`;
+          if (this.exp.autoDetect) {
+            document.getElementById('label-auto-rx').textContent = `RX: Auto → ${detProfile.channelCount}-Ch`;
+          }
+        },
+        onCsiUpdate: (csi) => {
+          this._lastChannelSnrDb = csi;
+          this.visualizer.updateCsi(csi);
+        },
+        onDebug: (msg) => this._appendDebug(`[STRESS] ${msg}`),
+        onSync: ({ method, freqOffsetHz }) => {
+          const dfStr = Number.isFinite(freqOffsetHz) && Math.abs(freqOffsetHz) >= 4
+            ? ` · Δf ${freqOffsetHz > 0 ? '+' : ''}${Math.round(freqOffsetHz)}Hz`
+            : '';
+          document.getElementById('lab-rx-state').textContent = `STRESS (${method}${dfStr})`;
+        },
+        onPacket: (res) => {
+          sawPacket = true;
+          this._handleDecodedPacket({ ...res, isSim: true, isStress: true });
+        }
+      });
+
+      // Stream into both real demodulator and live Waterfall/Spectrum/Scope
+      const stepSamples = 1024;
+      for (let i = 0; i < channel.length; i += stepSamples) {
+        const slice = channel.subarray(i, Math.min(channel.length, i + stepSamples));
+        this.visualizer.pushAudioFrame(slice);
+        simDemod.pushSamples(slice);
+        await new Promise((r) => setTimeout(r, 12));
+      }
+
+      if (!sawPacket) {
+        this._recordTelemetryEvent({
+          event: 'STRESS_FAIL',
+          profile: profileId,
+          syncMethod: 'AUTO-MF',
+          freqOffsetHz: driftHz,
+          crcValid: false,
+          mrcPayload: this.exp.repeatBody
+        });
+        this.chatUI.addSystemMessage('Stress Test (Drift+Voice) did not lock — try 2-Ch Long-Range!');
+        showSnackbar('Stress Test failed to decode under drift+voice.', 2600);
+      }
+    } finally {
+      this._stressRunning = false;
+      this.visualizer.setSampleRate(
+        this.audioEngine.isListening ? this.audioEngine.getSampleRate() : prevSampleRate
+      );
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Stress Test (Drift+Voice)';
+      }
     }
   }
 
@@ -1049,6 +1395,18 @@ class SonicLinkApp {
     // PKT_DATA handling
     if (!pkt.valid) {
       this._appendDebug(`CRC FAIL dblErr=${pkt.doubleErrors || 0} snr=${pkt.snrDb}dB`);
+      this._recordTelemetryEvent({
+        event: pkt.isStress ? 'STRESS_FAIL' : 'CRC_FAIL',
+        profile: pkt.profileId || this.profileId,
+        syncMethod: pkt.syncMethod || '',
+        snrDb: pkt.snrDb,
+        freqOffsetHz: pkt.freqOffsetHz,
+        codedBps: pkt.codedBps,
+        correctedBits: pkt.correctedBits || 0,
+        softRescued: pkt.softRescued || 0,
+        crcValid: false,
+        mrcPayload: Boolean(pkt.mrcPayloadUsed)
+      });
       this.chatUI.addSystemMessage(
         `Noisy packet rejected (CRC mismatch${pkt.doubleErrors ? `, ${pkt.doubleErrors} uncorrectable nibbles` : ''}).`
       );
@@ -1099,10 +1457,30 @@ class SonicLinkApp {
     document.getElementById('metric-fixed').textContent = String(this.totalFixedBits);
     document.getElementById('metric-packets').textContent = String(this.packetsOkCount);
 
+    const payloadBytesCount = pkt.utf8 ? pkt.utf8.length : 0;
+    const effectiveBps = pkt.durationMs > 0
+      ? Math.round((payloadBytesCount * 8) / (pkt.durationMs / 1000))
+      : pkt.codedBps;
+
     if (pkt.channelSnrDb) {
+      this._lastChannelSnrDb = pkt.channelSnrDb;
       this.visualizer.setProfile(pkt.profileId);
       this.visualizer.updateCsi(pkt.channelSnrDb);
     }
+
+    this._recordTelemetryEvent({
+      event: pkt.isStress ? 'STRESS_OK' : 'RX_OK',
+      profile: pkt.profileId || this.profileId,
+      syncMethod: pkt.syncMethod || '',
+      snrDb: pkt.snrDb,
+      freqOffsetHz: pkt.freqOffsetHz,
+      codedBps: pkt.codedBps,
+      effectiveBps,
+      correctedBits: pkt.correctedBits || 0,
+      softRescued: pkt.softRescued || 0,
+      crcValid: Boolean(pkt.crcValid),
+      mrcPayload: Boolean(pkt.mrcPayloadUsed)
+    });
 
     const detProfile = getProfile(pkt.profileId);
     let rebuilt = null;
@@ -1115,8 +1493,11 @@ class SonicLinkApp {
     } catch (err) {
       this._appendDebug(`PIPELINE REBUILD SKIP: ${err.message}`);
     }
+    const dfDebug = Number.isFinite(pkt.freqOffsetHz) && pkt.freqOffsetHz !== 0
+      ? ` df=${pkt.freqOffsetHz > 0 ? '+' : ''}${Math.round(pkt.freqOffsetHz)}Hz`
+      : '';
     this._appendDebug(
-      `RX OK "${pkt.text}" [${detProfile.channelCount}-Ch] ${pkt.codedBps}bps SNR=${pkt.snrDb}dB fixed=${pkt.correctedBits} sync=${pkt.syncMethod}${pkt.hasArqSeq ? ` seq=${pkt.seqId}` : ''}`
+      `RX OK "${pkt.text}" [${detProfile.channelCount}-Ch] ${pkt.codedBps}bps SNR=${pkt.snrDb}dB fixed=${pkt.correctedBits} sync=${pkt.syncMethod}${dfDebug}${pkt.hasArqSeq ? ` seq=${pkt.seqId}` : ''}`
     );
 
     if (this.exp.haptics) this.audioEngine.triggerHaptic('rx');
@@ -1142,14 +1523,15 @@ class SonicLinkApp {
       direction: 'incoming',
       text: pkt.text,
       telemetry: {
-        senderLabel: pkt.isSim ? 'DSP Simulator' : `Air Wave #${pkt.senderId}`,
+        senderLabel: pkt.isStress ? 'Stress Sim' : (pkt.isSim ? 'DSP Simulator' : `Air Wave #${pkt.senderId}`),
         crcValid: pkt.crcValid,
         correctedBits: pkt.correctedBits,
         softRescued: pkt.softRescued,
         syncMethod: `${pkt.syncMethod} · ${detProfile.channelCount}Ch`,
         mrcPayloadUsed: pkt.mrcPayloadUsed,
         bps: pkt.codedBps,
-        snrDb: pkt.snrDb
+        snrDb: pkt.snrDb,
+        freqOffsetHz: pkt.freqOffsetHz
       },
       onHearWave: rebuilt ? this._makeHearWaveHandler(rebuilt, pkt.profileId) : null
     });

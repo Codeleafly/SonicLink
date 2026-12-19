@@ -10,7 +10,6 @@
   <link rel="stylesheet" href="./css/base.css" />
   <link rel="stylesheet" href="./css/components.css" />
   <link rel="stylesheet" href="./css/layout.css" />
-  <link rel="stylesheet" href="./css/sonar.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -33,14 +32,6 @@
           <button class="segmented-btn active" data-desktop-tab="lab" type="button">Wave Lab</button>
           <button class="segmented-btn" data-desktop-tab="guide" type="button">Physics Guide</button>
         </div>
-        <a href="./sonar.html" class="app-switch-link sonar-accent" title="Switch to SonarRoom 1D/2D Radar Scanner" aria-label="Open SonarRoom Scanner">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
-            <path d="M8.2 8.2a5.4 5.4 0 0 1 7.6 0"/>
-            <path d="M5.4 5.4a9.4 9.4 0 0 1 13.2 0"/>
-          </svg>
-          <span>Sonar<span class="switch-label-long">Room</span></span>
-        </a>
         <button id="btn-share-link" class="icon-btn" type="button" title="Copy Share Link for Parent Demo" aria-label="Share Link">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="18" cy="5" r="3"/>
@@ -141,6 +132,14 @@
 
           <div class="canvas-card">
             <div class="canvas-header">
+              <span>Scrolling Waterfall Spectrogram (Time–Freq)</span>
+              <span id="lab-waterfall-tag" class="mono" style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">13.8–17.3 kHz</span>
+            </div>
+            <canvas id="canvas-waterfall" class="lab-canvas waterfall-canvas"></canvas>
+          </div>
+
+          <div class="canvas-card">
+            <div class="canvas-header">
               <span>Live Air-Wave Oscilloscope</span>
               <span style="display:flex;gap:10px;align-items:center;">
                 <span id="lab-mic-level" class="mono" style="font-size:0.74rem;color:var(--md-sys-color-on-surface-variant);">-- dBFS</span>
@@ -175,6 +174,70 @@
               <span id="csi-count-tag" class="mono" style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">4-Ch Live CSI</span>
             </div>
             <div class="csi-grid" id="csi-grid" style="--csi-cols:4;"></div>
+          </div>
+
+          <div class="canvas-card advisor-card" id="advisor-card">
+            <div class="canvas-header" style="margin-bottom:6px;">
+              <span>Smart Link Advisor</span>
+              <span id="advisor-grade-pill" class="advisor-pill neutral">Waiting</span>
+            </div>
+            <div class="advisor-body">
+              <div class="advisor-score-box">
+                <span id="advisor-score" class="advisor-score mono">--</span>
+                <span class="advisor-score-lbl">/100</span>
+              </div>
+              <div class="advisor-meta">
+                <div class="advisor-tags">
+                  <span id="advisor-noise" class="telemetry-badge">Room: --</span>
+                  <span id="advisor-tilt" class="telemetry-badge">Tilt: -- dB</span>
+                  <span id="advisor-rec-tag" class="telemetry-badge ok">Rec: 4-Ch</span>
+                </div>
+                <div id="advisor-reason" class="advisor-reason">
+                  Send, receive, or run Stress Test to evaluate live acoustic conditions.
+                </div>
+              </div>
+            </div>
+            <div class="advisor-actions">
+              <button id="btn-use-recommended" class="btn btn-tonal advisor-btn" type="button" disabled>
+                Use Recommended
+              </button>
+            </div>
+          </div>
+
+          <div class="canvas-card stats-card">
+            <div class="canvas-header" style="margin-bottom:8px;">
+              <span>Session Stats &amp; Export</span>
+              <span id="stats-row-count" class="mono" style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">0 events</span>
+            </div>
+            <div class="stats-grid">
+              <div class="stat-mini">
+                <span class="metric-label">Success Rate</span>
+                <span id="stat-success-rate" class="stat-mini-val">--%</span>
+              </div>
+              <div class="stat-mini">
+                <span class="metric-label">Avg SNR</span>
+                <span id="stat-avg-snr" class="stat-mini-val">-- dB</span>
+              </div>
+              <div class="stat-mini">
+                <span class="metric-label">ARQ Retries</span>
+                <span id="stat-arq-retries" class="stat-mini-val">0</span>
+              </div>
+              <div class="stat-mini">
+                <span class="metric-label">Best Eff. bps</span>
+                <span id="stat-best-bps" class="stat-mini-val">-- bps</span>
+              </div>
+            </div>
+            <div class="stats-actions">
+              <button id="btn-stress-test" class="btn btn-filled stats-btn" type="button">
+                Stress Test (Drift+Voice)
+              </button>
+              <button id="btn-export-csv" class="btn btn-outlined stats-btn" type="button">
+                Export CSV
+              </button>
+              <button id="btn-reset-stats" class="btn btn-tonal stats-btn" type="button">
+                Reset
+              </button>
+            </div>
           </div>
 
           <div id="debug-log-card" class="canvas-card" style="display:none;">
