@@ -21,16 +21,18 @@ Designed for the **Sriramik Science Exhibition (28 February 2027)** so visitors 
 - **Audible UI Chimes & Haptic Vibration:** Gentle feedback outside data packets (suppressed during active ARQ windows) for a tactile parent demo.
 - **MRC Diversity Header + Interleaver + Chase-2 Soft Hamming(8,4) + CRC-8.**
 - **Live 2/4/8-Channel CSI & Offline PWA:** Real-time sub-carrier SNR bars plus Service Worker caching for **Airplane Mode** demonstrations.
+- **SonarRoom Companion (`sonar.html`):** Zero-dependency 1D Echo Profile & 2D Polar Radar (Canvas 2D, 100% offline with Gyroscope permission handling + manual yaw slider fallback), temperature-calibrated speed of sound, and one-tap **Send to SonicLink Chat** bridge.
 
 ---
 
 ## Module Architecture
 
 ```text
-index.html                  App shell & Material You UI
+index.html                  SonicLink Messenger shell & Material You UI
+sonar.html                  SonarRoom (1D Echo & 2D Radar Canvas) scanner
 manifest.webmanifest        Offline PWA manifest
-sw.js                       Service Worker (soniclink-cache-r8)
-css/                        tokens.css, base.css, components.css, layout.css
+sw.js                       Service Worker (soniclink-cache-r11)
+css/                        tokens.css, base.css, components.css, layout.css, sonar.css
 js/
 ├── app.js                  Coordinator, ARQ state machine & UI wiring
 ├── protocol/
@@ -52,4 +54,9 @@ js/
     ├── modals.js           Dialogs, Escape close, share link & snackbar
     ├── theme.js            Dynamic M3 seed-hue light/dark theme manager
     └── visualizer.js       FFT spectrum, oscilloscope, CSI bars & pipeline
+js/sonar/
+├── dsp.js                  Pure-JS ultrasonic chirp, FFT envelope & room sim
+├── engine.js               Mic ping/capture, gyro permission & mode guard
+├── view2d.js               Built-in 1D Echo & 2D Polar Radar Canvas views
+└── app.js                  SonarRoom UI coordinator & SonicLink Chat bridge
 ```

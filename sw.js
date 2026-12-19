@@ -1,13 +1,15 @@
-const CACHE_NAME = 'soniclink-cache-r8';
+const CACHE_NAME = 'soniclink-cache-r11';
 
 const CORE_ASSETS = [
   './',
   './index.html',
+  './sonar.html',
   './manifest.webmanifest',
   './css/tokens.css',
   './css/base.css',
   './css/components.css',
   './css/layout.css',
+  './css/sonar.css',
   './js/app.js',
   './js/protocol/crc8.js',
   './js/protocol/hamming.js',
@@ -23,7 +25,11 @@ const CORE_ASSETS = [
   './js/ui/theme.js',
   './js/ui/visualizer.js',
   './js/ui/chat.js',
-  './js/ui/modals.js'
+  './js/ui/modals.js',
+  './js/sonar/dsp.js',
+  './js/sonar/engine.js',
+  './js/sonar/view2d.js',
+  './js/sonar/app.js'
 ];
 
 self.addEventListener('install', (event) => {

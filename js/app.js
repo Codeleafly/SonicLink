@@ -166,6 +166,39 @@ class SonicLinkApp {
     this.chatUI.addSystemMessage(
       'Welcome to SonicLink v0.0.2! Smart Auto-Detect RX and Two-Way Auto-ARQ (when Mic is ON) are ready — receive 2-Ch, 4-Ch, or 8-Ch waves automatically!'
     );
+    this._consumePendingSonarMessage();
+  }
+
+  _consumePendingSonarMessage() {
+    const PENDING_KEY = 'soniclink-pending-sonar-msg';
+    try {
+      const pending = localStorage.getItem(PENDING_KEY);
+      if (!pending) return;
+      localStorage.removeItem(PENDING_KEY);
+      const trimmed = pending.trim();
+      if (!trimmed) return;
+      const encoder = new TextEncoder();
+      let safeText = '';
+      let byteCount = 0;
+      for (const ch of trimmed) {
+        if (safeText.length + ch.length > 140) break;
+        const chBytes = encoder.encode(ch).length;
+        if (byteCount + chBytes > 180) break;
+        safeText += ch;
+        byteCount += chBytes;
+      }
+      if (!safeText) return;
+      const msgInput = document.getElementById('msg-input');
+      if (!msgInput) return;
+      msgInput.value = safeText;
+      msgInput.style.height = 'auto';
+      msgInput.style.height = `${Math.min(96, msgInput.scrollHeight)}px`;
+      this._refreshComposerEstimate();
+      msgInput.focus();
+      showSnackbar('SonarRoom reading loaded! Tap Send to beam it via sound.', 3600);
+    } catch (_) {
+      // Ignore storage access errors
+    }
   }
 
   _readBool(key, fallback) {

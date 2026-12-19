@@ -4,6 +4,7 @@ Instructions and non-obvious constraints for AI coding agents working on **Sonic
 
 ## Hard Constraints
 - **Zero external dependencies & no build step:** Pure HTML, CSS, and native ES Modules (`type="module"`) only. Do not add npm packages, bundlers, frameworks, or other languages.
+- **Feature branches:** Always create a new branch (e.g. `feature/<name>`) for any new feature; keep `main` untouched until verified and approved for merge/deploy.
 - **App language & version:** All UI copy, comments, guides, and docs must stay in **English**. Keep the user-facing version label at **`v0.0.2`** unless explicitly asked to bump it.
 - **Deferred features:** Do **not** add a QR code generator until requested. Do **not** re-add the removed audible Musical Mode (`1.8–4.5 kHz`); data runs exclusively in the pure-ultrasonic/near-silent band (`14.2–16.7 kHz`).
 - **Offline-first PWA:** Relative paths only (`./...`) so the app works on both `http://localhost` and the GitHub Pages subpath (`/SonicLink/`).
