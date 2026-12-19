@@ -1,0 +1,317 @@
+/* SonarRoom Dedicated Layout & Radar Styling (built on SonicLink M3 Tokens) */
+
+.app-switch-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition: transform var(--md-motion-fast), filter var(--md-motion-fast);
+}
+.app-switch-link:hover {
+  filter: brightness(0.96);
+}
+.app-switch-link:active {
+  transform: scale(0.96);
+}
+.app-switch-link.sonar-accent {
+  background-color: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+
+/* Distinct SonarRoom brand badge */
+.brand-badge.sonar-badge {
+  background: linear-gradient(135deg, var(--md-sys-color-primary-container), var(--md-sys-color-tertiary-container));
+  color: var(--md-sys-color-on-primary-container);
+  position: relative;
+}
+
+/* Source Mode Badge: NEVER mix LIVE MIC vs SIMULATOR */
+.source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--md-shape-full);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.source-pill.live {
+  background-color: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
+.source-pill.simulator {
+  background-color: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+}
+
+/* Sonar main workspace */
+.sonar-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  overflow: hidden;
+}
+
+.sonar-panel {
+  display: none;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 12px 24px;
+  gap: 12px;
+}
+.sonar-panel.active {
+  display: flex;
+}
+
+/* Live controls strip inside workspace */
+.sonar-controls-card {
+  background-color: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-lg);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sonar-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.sonar-bridge-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--md-shape-md);
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: 0.82rem;
+}
+
+.sonar-slider-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+@media (min-width: 500px) {
+  .sonar-slider-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.sonar-slider-box {
+  background-color: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-md);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sonar-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.sonar-slider-box input[type="range"] {
+  width: 100%;
+  accent-color: var(--md-sys-color-primary);
+}
+
+/* Canvases */
+.sonar-canvas-echo {
+  width: 100%;
+  height: 210px;
+  display: block;
+  border-radius: var(--md-shape-sm);
+  background-color: var(--md-sys-color-surface-container-low);
+}
+
+.sonar-canvas-radar {
+  width: 100%;
+  height: 310px;
+  display: block;
+  border-radius: var(--md-shape-sm);
+  background-color: var(--md-sys-color-surface-container-lowest);
+}
+
+.sonar-radar-hint {
+  font-size: 0.72rem;
+  color: var(--md-sys-color-on-surface-variant);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Echo list pills */
+.echo-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.echo-pill {
+  padding: 4px 10px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-sys-color-surface-container-high);
+  font-family: var(--md-font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.echo-pill.live {
+  background-color: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
+.echo-pill.sim {
+  background-color: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+
+/* Mobile 3-tab bottom navigation */
+.bottom-nav.sonar-nav {
+  grid-template-columns: repeat(3, 1fr);
+}
+.bottom-nav.sonar-nav .nav-pill {
+  width: 56px;
+}
+
+/* Desktop / Tablet Split Layout */
+@media (min-width: 900px) {
+  .sonar-main {
+    grid-template-columns: 0.95fr 1.05fr;
+  }
+
+  #sonar-panel-echo {
+    display: flex !important;
+    border-right: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  #sonar-panel-radar.desktop-right-active,
+  #sonar-panel-guide.desktop-right-active {
+    display: flex !important;
+  }
+
+  .sonar-canvas-radar {
+    height: 410px;
+  }
+
+  .bottom-nav.sonar-nav {
+    display: none;
+  }
+
+  .sonar-desktop-tabs {
+    display: inline-flex !important;
+  }
+}
+
+.sonar-desktop-tabs {
+  display: none;
+}
+
+.brand-version {
+  font-weight: 500;
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+/* 2D Radar Gyroscope & Yaw Controls */
+.sonar-radar-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.sonar-radar-gyro-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.gyro-status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: var(--md-shape-full);
+  font-size: 0.72rem;
+  font-weight: 600;
+  background-color: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.gyro-status-pill.active {
+  background-color: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
+.gyro-status-pill.warn {
+  background-color: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+}
+
+/* Compact mobile top bar tuning (fits cleanly at 360px with zero overflow) */
+@media (max-width: 480px) {
+  .top-bar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .brand {
+    gap: 7px;
+  }
+  .brand-badge {
+    width: 32px;
+    height: 32px;
+  }
+  .brand-title {
+    font-size: 0.92rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-version {
+    font-size: 0.66rem;
+  }
+  .top-actions {
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .app-switch-link {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 0.72rem;
+    gap: 4px;
+  }
+  .app-switch-link .switch-label-long {
+    display: none;
+  }
+}
+@media (max-width: 340px) {
+  .app-switch-link > span {
+    display: none;
+  }
+}

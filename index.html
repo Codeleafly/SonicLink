@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./css/base.css" />
   <link rel="stylesheet" href="./css/components.css" />
   <link rel="stylesheet" href="./css/layout.css" />
+  <link rel="stylesheet" href="./css/sonar.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -22,7 +23,7 @@
           </svg>
         </div>
         <div style="min-width:0;">
-          <div class="brand-title">SonicLink <span style="font-weight:500;font-size:0.78rem;opacity:0.75;">v0.0.2</span></div>
+          <div class="brand-title">SonicLink <span class="brand-version">v0.0.2</span></div>
           <div class="brand-sub" id="header-subtitle">Air-Gapped Acoustic Data Modem</div>
         </div>
       </div>
@@ -32,6 +33,14 @@
           <button class="segmented-btn active" data-desktop-tab="lab" type="button">Wave Lab</button>
           <button class="segmented-btn" data-desktop-tab="guide" type="button">Physics Guide</button>
         </div>
+        <a href="./sonar.html" class="app-switch-link sonar-accent" title="Switch to SonarRoom 1D/2D Radar Scanner" aria-label="Open SonarRoom Scanner">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+            <path d="M8.2 8.2a5.4 5.4 0 0 1 7.6 0"/>
+            <path d="M5.4 5.4a9.4 9.4 0 0 1 13.2 0"/>
+          </svg>
+          <span>Sonar<span class="switch-label-long">Room</span></span>
+        </a>
         <button id="btn-share-link" class="icon-btn" type="button" title="Copy Share Link for Parent Demo" aria-label="Share Link">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="18" cy="5" r="3"/>
