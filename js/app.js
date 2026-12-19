@@ -175,9 +175,22 @@ class SonicLinkApp {
       const pending = localStorage.getItem(PENDING_KEY);
       if (!pending) return;
       localStorage.removeItem(PENDING_KEY);
+      const trimmed = pending.trim();
+      if (!trimmed) return;
+      const encoder = new TextEncoder();
+      let safeText = '';
+      let byteCount = 0;
+      for (const ch of trimmed) {
+        if (safeText.length + ch.length > 140) break;
+        const chBytes = encoder.encode(ch).length;
+        if (byteCount + chBytes > 180) break;
+        safeText += ch;
+        byteCount += chBytes;
+      }
+      if (!safeText) return;
       const msgInput = document.getElementById('msg-input');
       if (!msgInput) return;
-      msgInput.value = pending.slice(0, 140);
+      msgInput.value = safeText;
       msgInput.style.height = 'auto';
       msgInput.style.height = `${Math.min(96, msgInput.scrollHeight)}px`;
       this._refreshComposerEstimate();

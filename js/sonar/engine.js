@@ -47,6 +47,7 @@ export class SonarEngine {
     this.isCapturing = false;
     this._captureResolve = null;
     this._captureTimer = null;
+    this._activeTxSource = null;
 
     // Orientation state (gyro or manual slider fallback)
     this.yawDeg = 0;
@@ -74,7 +75,10 @@ export class SonarEngine {
   }
 
   _computeCaptureWindowMs(maxRangeM) {
-    return Math.max(70, Math.round(((2 * maxRangeM) / 331.3) * 1000) + 52);
+    // Generous built-in headroom (150 ms) covers Android AAudio/OpenSL latency
+    // even on devices where ctx.outputLatency reports 0 or undefined.
+    const roundTripMs = Math.round(((2 * maxRangeM) / 331.3) * 1000);
+    return Math.max(175, roundTripMs + 150 + DEFAULT_SONAR_CONFIG.durationMs);
   }
 
   _rebuildDsp(sampleRate) {
@@ -85,7 +89,7 @@ export class SonarEngine {
       fEnd: DEFAULT_SONAR_CONFIG.fEnd,
       gain: this.gain
     });
-    const maxCaptureSamples = Math.ceil(((this.captureWindowMs + 120) / 1000) * this.sampleRate) + this.chirp.length + 256;
+    const maxCaptureSamples = Math.ceil(((this.captureWindowMs + 180) / 1000) * this.sampleRate) + this.chirp.length + 256;
     this.matcher = createSonarMatcher(this.chirp, maxCaptureSamples);
   }
 
@@ -131,7 +135,7 @@ export class SonarEngine {
   }
 
   recenterGyro() {
-    this._gyroZeroAlpha = this._rawAlpha;
+    this._gyroZeroAlpha = this._gyroHasData ? this._rawAlpha : null;
     this.yawDeg = 0;
     this.onOrientation({ yawDeg: 0, pitchDeg: this.pitchDeg, source: 'gyro' });
   }
@@ -185,8 +189,10 @@ export class SonarEngine {
       clearTimeout(this._gyroCheckTimer);
       this._gyroCheckTimer = null;
     }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('deviceorientation', this._onOrientationBound, true);
+    }
     if (!this.gyroEnabled) return;
-    window.removeEventListener('deviceorientation', this._onOrientationBound, true);
     this.gyroEnabled = false;
     this._gyroHasData = false;
     this.gyroStatus = this.gyroSupported ? 'idle' : 'unsupported';
@@ -194,7 +200,9 @@ export class SonarEngine {
   }
 
   _handleOrientation(e) {
-    if (e.alpha === null && e.beta === null) return;
+    const hasAlpha = typeof e.alpha === 'number' && Number.isFinite(e.alpha);
+    const hasBeta = typeof e.beta === 'number' && Number.isFinite(e.beta);
+    if (!hasAlpha && !hasBeta) return;
     if (!this._gyroHasData) {
       this._gyroHasData = true;
       if (this._gyroCheckTimer) {
@@ -204,7 +212,7 @@ export class SonarEngine {
       this.gyroStatus = 'active';
       this.onStateChange({ gyroEnabled: true, gyroStatus: this.gyroStatus });
     }
-    if (typeof e.alpha === 'number' && Number.isFinite(e.alpha)) {
+    if (hasAlpha) {
       this._rawAlpha = e.alpha;
       if (this._gyroZeroAlpha === null) this._gyroZeroAlpha = e.alpha;
       let delta = e.alpha - this._gyroZeroAlpha;
@@ -212,7 +220,7 @@ export class SonarEngine {
       delta = ((-delta + 180) % 360 + 360) % 360 - 180;
       this.yawDeg = delta;
     }
-    if (typeof e.beta === 'number' && Number.isFinite(e.beta)) {
+    if (hasBeta) {
       // Holding phone upright facing wall ≈ beta 90° -> pitch 0°
       const pitch = Math.max(-65, Math.min(65, e.beta - 90));
       this.pitchDeg = pitch;
@@ -236,9 +244,17 @@ export class SonarEngine {
 
   async startMic() {
     if (this.isListening) {
+      if (this.isSweeping && this.mode === 'simulator') {
+        this.stopSweep();
+      }
       this.mode = 'live';
       this.onStateChange({ isListening: true, mode: 'live', sampleRate: this.sampleRate });
       return this.sampleRate;
+    }
+
+    // Stop any running simulator sweep so its closure cannot emit SIM frames into LIVE MIC
+    if (this.isSweeping && this.mode === 'simulator') {
+      this.stopSweep();
     }
 
     const ctx = await this.ensureContext();
@@ -304,6 +320,10 @@ export class SonarEngine {
       resolve(null);
     }
     try {
+      if (this._activeTxSource) {
+        this._activeTxSource.stop();
+        this._activeTxSource.disconnect();
+      }
       if (this.workletNode) this.workletNode.port.onmessage = null;
       if (this.fallbackNode) this.fallbackNode.onaudioprocess = null;
       this.workletNode?.disconnect();
@@ -314,6 +334,7 @@ export class SonarEngine {
     } catch (_) {
       // Ignore cleanup errors
     }
+    this._activeTxSource = null;
     this.workletNode = null;
     this.fallbackNode = null;
     this.silentGain = null;
@@ -387,10 +408,9 @@ export class SonarEngine {
 
       // Live microphone echolocation ping
       const ctx = await this.ensureContext();
-      const extraLatencyMs = Math.min(
-        110,
-        Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000)
-      );
+      const baseLat = Number.isFinite(ctx.baseLatency) ? Math.max(0, ctx.baseLatency) : 0;
+      const outLat = Number.isFinite(ctx.outputLatency) ? Math.max(0, ctx.outputLatency) : 0;
+      const extraLatencyMs = Math.min(180, Math.round((baseLat + outLat) * 1000));
       const windowMs = this.captureWindowMs + extraLatencyMs;
       const targetLen = Math.ceil((windowMs / 1000) * ctx.sampleRate) + this.chirp.length + 256;
       const localBuf = new Float32Array(targetLen);
@@ -411,7 +431,7 @@ export class SonarEngine {
             this._captureResolve = null;
             resolve(partial);
           }
-        }, windowMs + 90);
+        }, windowMs + 100);
       });
 
       const audioBuf = ctx.createBuffer(1, this.chirp.length, ctx.sampleRate);
@@ -419,7 +439,9 @@ export class SonarEngine {
       const src = ctx.createBufferSource();
       src.buffer = audioBuf;
       src.connect(ctx.destination);
+      this._activeTxSource = src;
       src.onended = () => {
+        if (this._activeTxSource === src) this._activeTxSource = null;
         try {
           src.disconnect();
         } catch (_) {

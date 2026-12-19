@@ -37,7 +37,9 @@ export class EchoProfile2DView {
 
   update(frame) {
     this.lastFrame = frame;
-    if (frame?.maxRangeM) this.maxRangeM = frame.maxRangeM;
+    if (frame && Number.isFinite(frame.maxRangeM) && frame.maxRangeM > 0) {
+      this.maxRangeM = frame.maxRangeM;
+    }
     this.render();
   }
 
@@ -68,7 +70,7 @@ export class EchoProfile2DView {
     const padB = 26 * dpr;
     const plotW = Math.max(40, w - padL - padR);
     const plotH = Math.max(40, h - padT - padB);
-    const maxR = this.maxRangeM;
+    const maxR = Number.isFinite(this.maxRangeM) && this.maxRangeM > 0 ? this.maxRangeM : 3.0;
 
     ctx.fillStyle = surfaceBg;
     ctx.fillRect(0, 0, w, h);
@@ -120,9 +122,12 @@ export class EchoProfile2DView {
       return;
     }
 
-    const { envelope, directLag, directPeak, sampleRate, speedOfSound, blankSamples, threshold, echoes } = frame;
-    const c = speedOfSound || 343.4;
-    const blankDistM = (c * ((blankSamples || Math.round(0.0014 * sampleRate)) / sampleRate)) / 2;
+    const { envelope, sampleRate, speedOfSound, blankSamples, threshold, echoes } = frame;
+    const directLag = Number.isFinite(frame.directLag) ? frame.directLag : 0;
+    const directPeak = Number.isFinite(frame.directPeak) ? frame.directPeak : 0;
+    const safeSampleRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
+    const c = Number.isFinite(speedOfSound) && speedOfSound > 0 ? speedOfSound : 343.4;
+    const blankDistM = (c * ((Number.isFinite(blankSamples) ? blankSamples : Math.round(0.0014 * safeSampleRate)) / safeSampleRate)) / 2;
 
     // Direct-path blanking dead-zone shading
     const blankW = Math.min(plotW, (blankDistM / maxR) * plotW);
@@ -160,17 +165,19 @@ export class EchoProfile2DView {
     ctx.fillText('t=0', padL - 5 * dpr, padT + 10 * dpr);
 
     // Scale envelope so echoes are super legible (cap at 0.45 * directPeak or auto-fit echoes)
-    const maxEchoVal = echoes && echoes.length > 0
-      ? Math.max(...echoes.map((e) => {
-          const idx = Math.min(envelope.length - 1, Math.max(0, Math.round(e.lag)));
-          return envelope[idx] || 0;
-        }))
-      : 0;
-    const scaleMax = Math.max(directPeak * 0.45, maxEchoVal * 1.25, (threshold || 0) * 3.0, 1e-6);
+    const finiteEchoVals = (echoes || []).map((e) => {
+      if (!Number.isFinite(e.lag)) return 0;
+      const idx = Math.min(envelope.length - 1, Math.max(0, Math.round(e.lag)));
+      const v = envelope[idx];
+      return Number.isFinite(v) ? v : 0;
+    });
+    const maxEchoVal = finiteEchoVals.length > 0 ? Math.max(...finiteEchoVals) : 0;
+    const safeThresh = Number.isFinite(threshold) && threshold > 0 ? threshold : 0;
+    const scaleMax = Math.max(directPeak * 0.45, maxEchoVal * 1.25, safeThresh * 3.0, 1e-6);
 
     // Threshold line
-    if (threshold > 0) {
-      const ty = padT + plotH - Math.min(1, threshold / scaleMax) * plotH;
+    if (safeThresh > 0) {
+      const ty = padT + plotH - Math.min(1, safeThresh / scaleMax) * plotH;
       ctx.strokeStyle = success;
       ctx.lineWidth = 1.2 * dpr;
       ctx.globalAlpha = 0.65;
@@ -197,9 +204,10 @@ export class EchoProfile2DView {
     const numSamples = Math.min(360, Math.floor(plotW / dpr) * 2);
     for (let i = 0; i <= numSamples; i++) {
       const distM = (i / numSamples) * maxR;
-      const lag = directLag + ((2 * distM) / c) * sampleRate;
+      const lag = directLag + ((2 * distM) / c) * safeSampleRate;
       const idx = Math.min(envelope.length - 1, Math.max(0, Math.round(lag)));
-      const norm = Math.min(1, (envelope[idx] || 0) / scaleMax);
+      const rawVal = envelope[idx];
+      const norm = Math.min(1, Math.max(0, (Number.isFinite(rawVal) ? rawVal : 0) / scaleMax));
       const x = padL + (distM / maxR) * plotW;
       const y = padT + plotH - norm * plotH;
       ctx.lineTo(x, y);
@@ -218,9 +226,10 @@ export class EchoProfile2DView {
     ctx.beginPath();
     for (let i = 0; i <= numSamples; i++) {
       const distM = (i / numSamples) * maxR;
-      const lag = directLag + ((2 * distM) / c) * sampleRate;
+      const lag = directLag + ((2 * distM) / c) * safeSampleRate;
       const idx = Math.min(envelope.length - 1, Math.max(0, Math.round(lag)));
-      const norm = Math.min(1, (envelope[idx] || 0) / scaleMax);
+      const rawVal = envelope[idx];
+      const norm = Math.min(1, Math.max(0, (Number.isFinite(rawVal) ? rawVal : 0) / scaleMax));
       const x = padL + (distM / maxR) * plotW;
       const y = padT + plotH - norm * plotH;
       if (i === 0) ctx.moveTo(x, y);
@@ -234,9 +243,11 @@ export class EchoProfile2DView {
       ctx.font = `700 ${10 * dpr}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       for (let i = 0; i < echoes.length; i++) {
         const echo = echoes[i];
+        if (!Number.isFinite(echo.distanceM) || !Number.isFinite(echo.lag)) continue;
         const x = padL + (echo.distanceM / maxR) * plotW;
         const idx = Math.min(envelope.length - 1, Math.max(0, Math.round(echo.lag)));
-        const norm = Math.min(1, (envelope[idx] || 0) / scaleMax);
+        const rawVal = envelope[idx];
+        const norm = Math.min(1, Math.max(0, (Number.isFinite(rawVal) ? rawVal : 0) / scaleMax));
         const y = padT + plotH - norm * plotH;
 
         ctx.fillStyle = success;
@@ -287,28 +298,34 @@ export class RadarMap2DView {
   }
 
   setMaxRange(maxRangeM) {
-    if (Number.isFinite(maxRangeM)) {
+    if (Number.isFinite(maxRangeM) && maxRangeM > 0) {
       this.maxRangeM = maxRangeM;
       this.render();
     }
   }
 
   setYaw(yawDeg) {
-    this.yawDeg = yawDeg;
+    if (Number.isFinite(yawDeg)) {
+      this.yawDeg = yawDeg;
+    }
   }
 
   addFrame(frame) {
     if (!frame) return;
-    this.yawDeg = frame.yawDeg ?? this.yawDeg;
-    if (frame.maxRangeM) this.maxRangeM = frame.maxRangeM;
+    if (Number.isFinite(frame.yawDeg)) this.yawDeg = frame.yawDeg;
+    if (Number.isFinite(frame.maxRangeM) && frame.maxRangeM > 0) this.maxRangeM = frame.maxRangeM;
     const now = performance.now();
     for (const echo of frame.echoes || []) {
+      if (!Number.isFinite(echo.distanceM) || !Number.isFinite(echo.strength) || !Number.isFinite(echo.snrDb)) {
+        continue;
+      }
       const pos = polarToCartesian2D(echo.distanceM, this.yawDeg);
+      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) continue;
       this.points.push({
         x: pos.x,
         y: pos.y,
         distanceM: echo.distanceM,
-        strength: echo.strength,
+        strength: Math.max(0.05, Math.min(1, echo.strength)),
         snrDb: echo.snrDb,
         source: frame.source || 'simulator',
         createdAt: now
@@ -364,7 +381,7 @@ export class RadarMap2DView {
     const cx = w / 2;
     const cy = h - padBottom;
     const radius = Math.max(60, Math.min((w - padSide * 2) / 2, h - padTop - padBottom));
-    const maxR = this.maxRangeM;
+    const maxR = Number.isFinite(this.maxRangeM) && this.maxRangeM > 0 ? this.maxRangeM : 3.0;
 
     // Subtle sonar backdrop dome
     ctx.fillStyle = primary;
@@ -417,7 +434,8 @@ export class RadarMap2DView {
     }
 
     // Live sweep cone & beam line
-    const clampedYaw = Math.max(-90, Math.min(90, this.yawDeg));
+    const safeYaw = Number.isFinite(this.yawDeg) ? this.yawDeg : 0;
+    const clampedYaw = Math.max(-90, Math.min(90, safeYaw));
     const beamAngle = -Math.PI / 2 + (clampedYaw * Math.PI) / 180;
     const coneHalf = (11 * Math.PI) / 180;
 

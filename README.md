@@ -31,7 +31,7 @@ Designed for the **Sriramik Science Exhibition (28 February 2027)** so visitors 
 index.html                  SonicLink Messenger shell & Material You UI
 sonar.html                  SonarRoom (1D Echo & 2D Radar Canvas) scanner
 manifest.webmanifest        Offline PWA manifest
-sw.js                       Service Worker (soniclink-cache-r10)
+sw.js                       Service Worker (soniclink-cache-r11)
 css/                        tokens.css, base.css, components.css, layout.css, sonar.css
 js/
 ├── app.js                  Coordinator, ARQ state machine & UI wiring

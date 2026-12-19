@@ -11,6 +11,24 @@ import { SonarEngine } from './engine.js';
 import { EchoProfile2DView, RadarMap2DView } from './view2d.js';
 
 const PENDING_CHAT_KEY = 'soniclink-pending-sonar-msg';
+const MAX_CHAT_CHARS = 140;
+const MAX_CHAT_UTF8_BYTES = 180;
+
+function capChatMessage(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return '';
+  const encoder = new TextEncoder();
+  let out = '';
+  let bytes = 0;
+  for (const ch of trimmed) {
+    if (out.length + ch.length > MAX_CHAT_CHARS) break;
+    const chBytes = encoder.encode(ch).length;
+    if (bytes + chBytes > MAX_CHAT_UTF8_BYTES) break;
+    out += ch;
+    bytes += chBytes;
+  }
+  return out;
+}
 
 class SonarRoomApp {
   constructor() {
@@ -46,14 +64,34 @@ class SonarRoomApp {
     this.echoView.render();
     this.radarView.start();
 
-    window.addEventListener('resize', () => {
+    const rerenderAll = () => {
       this.echoView.render();
       this.radarView.render();
-    });
-    window.addEventListener('beforeunload', () => {
+    };
+    const cleanup = () => {
       this.engine.dispose();
       this.radarView.stop();
+    };
+    window.addEventListener('resize', rerenderAll);
+    window.addEventListener('orientationchange', () => setTimeout(rerenderAll, 120));
+    window.addEventListener('beforeunload', cleanup);
+    window.addEventListener('pagehide', cleanup);
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) {
+        this.radarView.start();
+        rerenderAll();
+        this._updateControlsUI();
+      }
     });
+  }
+
+  _writeStorage(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   _readNumber(key, fallback, min, max) {
@@ -198,7 +236,7 @@ class SonarRoomApp {
     tempSlider.value = String(Math.round(this.tempC));
     tempSlider.addEventListener('input', () => {
       this.tempC = Number(tempSlider.value);
-      localStorage.setItem('sonarroom-temp-c', String(this.tempC));
+      this._writeStorage('sonarroom-temp-c', String(this.tempC));
       this.engine.setTemperature(this.tempC);
       this._syncCalibrationUI();
     });
@@ -207,7 +245,7 @@ class SonarRoomApp {
     rangeSlider.value = String(Math.round(this.maxRangeM * 10));
     rangeSlider.addEventListener('input', () => {
       this.maxRangeM = Number(rangeSlider.value) / 10;
-      localStorage.setItem('sonarroom-max-range', String(this.maxRangeM));
+      this._writeStorage('sonarroom-max-range', String(this.maxRangeM));
       this.engine.setMaxRange(this.maxRangeM);
       this.radarView.setMaxRange(this.maxRangeM);
       this._syncCalibrationUI();
@@ -218,7 +256,7 @@ class SonarRoomApp {
     gainSlider.value = String(Math.round(this.gain * 100));
     gainSlider.addEventListener('input', () => {
       this.gain = Number(gainSlider.value) / 100;
-      localStorage.setItem('sonarroom-gain', String(this.gain));
+      this._writeStorage('sonarroom-gain', String(this.gain));
       this.engine.setGain(this.gain);
       this._syncCalibrationUI();
     });
@@ -227,7 +265,7 @@ class SonarRoomApp {
     threshSlider.value = String(Math.round(this.thresholdFactor * 10));
     threshSlider.addEventListener('input', () => {
       this.thresholdFactor = Number(threshSlider.value) / 10;
-      localStorage.setItem('sonarroom-thresh', String(this.thresholdFactor));
+      this._writeStorage('sonarroom-thresh', String(this.thresholdFactor));
       this.engine.setThresholdFactor(this.thresholdFactor);
       this._syncCalibrationUI();
     });
@@ -418,8 +456,13 @@ class SonarRoomApp {
     }
     const e = this.lastFrame.echoes[0];
     const tag = this.lastFrame.source === 'live' ? 'SonarRoom' : 'SonarRoom [SIM]';
-    const msg = `${tag}: ${e.distanceM.toFixed(2)} m echo (${Math.round(this.tempC)}°C, ${e.snrDb.toFixed(1)} dB)`;
-    localStorage.setItem(PENDING_CHAT_KEY, msg);
+    const msg = capChatMessage(
+      `${tag}: ${e.distanceM.toFixed(2)} m echo (${Math.round(this.tempC)}°C, ${e.snrDb.toFixed(1)} dB)`
+    );
+    if (!this._writeStorage(PENDING_CHAT_KEY, msg)) {
+      showSnackbar('Cannot save reading — browser storage is blocked or private.', 3400);
+      return;
+    }
     window.location.href = './index.html';
   }
 

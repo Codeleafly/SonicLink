@@ -111,7 +111,8 @@ function computeAnalyticEnvelope(recordedSamples, matcher) {
 
   const copyLen = Math.min(recordedSamples.length, n);
   for (let i = 0; i < copyLen; i++) {
-    re[i] = recordedSamples[i];
+    const v = recordedSamples[i];
+    re[i] = Number.isFinite(v) ? v : 0;
   }
 
   fftComplex(re, im, false);
@@ -197,6 +198,21 @@ export function analyzeEchoFrame(recordedSamples, chirpTemplate, options = {}) {
   const sepSamples = Math.max(2, Math.round((minPeakSeparationMs / 1000) * sampleRate));
   const maxRangeSamples = Math.round(((2 * maxRangeM) / c) * sampleRate);
 
+  if (!recordedSamples || !chirpTemplate || recordedSamples.length < 2 || chirpTemplate.length < 2) {
+    return {
+      directLag: 0,
+      directPeak: 0,
+      noiseLevel: 1e-9,
+      threshold: 0,
+      blankSamples,
+      speedOfSound: c,
+      echoes: [],
+      envelope: new Float32Array(1),
+      sampleRate,
+      maxRangeM
+    };
+  }
+
   const requiredFftSize = nextPow2(Math.max(256, recordedSamples.length + chirpTemplate.length));
   const matcher = (options.matcher && options.matcher.fftSize >= requiredFftSize)
     ? options.matcher
@@ -205,15 +221,16 @@ export function analyzeEchoFrame(recordedSamples, chirpTemplate, options = {}) {
   const envelope = computeAnalyticEnvelope(recordedSamples, matcher);
 
   // Locate direct speaker-to-mic reference arrival (Peak #1)
-  const directSearchLimit = options.maxDirectLag
-    ? Math.min(envelope.length, options.maxDirectLag)
+  const directSearchLimit = (Number.isFinite(options.maxDirectLag) && options.maxDirectLag > 0)
+    ? Math.min(envelope.length, Math.floor(options.maxDirectLag))
     : envelope.length;
 
   let directLagInt = 0;
   let directPeak = 0;
   for (let i = 0; i < directSearchLimit; i++) {
-    if (envelope[i] > directPeak) {
-      directPeak = envelope[i];
+    const v = envelope[i];
+    if (Number.isFinite(v) && v > directPeak) {
+      directPeak = v;
       directLagInt = i;
     }
   }
@@ -222,7 +239,7 @@ export function analyzeEchoFrame(recordedSamples, chirpTemplate, options = {}) {
   const searchStart = Math.min(envelope.length, directLagInt + blankSamples);
   const searchEnd = Math.min(envelope.length, directLagInt + maxRangeSamples + 1);
 
-  if (searchEnd - searchStart < 3 || directPeak < 1e-8) {
+  if (searchEnd - searchStart < 3 || !Number.isFinite(directPeak) || directPeak < 1e-8) {
     return {
       directLag,
       directPeak,
