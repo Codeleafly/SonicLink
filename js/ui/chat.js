@@ -65,7 +65,7 @@ export class ChatFeedUI {
 
     if (telemetry.mrcPayloadUsed) {
       const mrcBadge = document.createElement('span');
-      mrcBadge.className = 'telemetry-badge ok';
+      mrcBadge.className = 'telemetry-badge ok mrc-badge';
       mrcBadge.textContent = '2x MRC';
       meta.appendChild(mrcBadge);
     }
@@ -84,6 +84,13 @@ export class ChatFeedUI {
       meta.appendChild(snrBadge);
     }
 
+    if (telemetry.statusText) {
+      const statusBadge = document.createElement('span');
+      statusBadge.className = `telemetry-badge arq-status-badge ${telemetry.statusKind || ''}`.trim();
+      statusBadge.textContent = telemetry.statusText;
+      meta.appendChild(statusBadge);
+    }
+
     if (typeof onHearWave === 'function') {
       const hearBtn = document.createElement('button');
       hearBtn.type = 'button';
@@ -97,6 +104,45 @@ export class ChatFeedUI {
     row.appendChild(bubble);
     row.appendChild(meta);
     this.feedEl.appendChild(row);
+    this._scrollToBottom();
+    return row;
+  }
+
+  /**
+   * Live-updates an outgoing message bubble's ARQ delivery status badge
+   * (e.g., "Waiting ACK..." -> "Retry 1/2 (CRC fail → 2× MRC)" -> "✓✓ ACK · 18 dB").
+   */
+  updateMessageStatus(msgEl, status = {}) {
+    if (!msgEl) return;
+    const meta = msgEl.querySelector('.msg-meta');
+    if (!meta) return;
+
+    let statusBadge = meta.querySelector('.arq-status-badge');
+    if (!status.text) {
+      if (statusBadge) statusBadge.remove();
+      return;
+    }
+
+    if (!statusBadge) {
+      statusBadge = document.createElement('span');
+      const hearBtn = meta.querySelector('.hear-wave-btn');
+      if (hearBtn) {
+        meta.insertBefore(statusBadge, hearBtn);
+      } else {
+        meta.appendChild(statusBadge);
+      }
+    }
+
+    statusBadge.className = `telemetry-badge arq-status-badge ${status.kind || ''}`.trim();
+    statusBadge.textContent = status.text;
+
+    if (status.mrcPayloadUsed && !meta.querySelector('.mrc-badge')) {
+      const mrcBadge = document.createElement('span');
+      mrcBadge.className = 'telemetry-badge ok mrc-badge';
+      mrcBadge.textContent = '2x MRC';
+      meta.insertBefore(mrcBadge, statusBadge);
+    }
+
     this._scrollToBottom();
   }
 

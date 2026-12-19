@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#136f85" />
-  <title>SonicLink v0.0.1 — Offline Sound-Wave Messenger</title>
+  <title>SonicLink v0.0.2 — Offline Sound-Wave Messenger</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./css/tokens.css" />
   <link rel="stylesheet" href="./css/base.css" />
@@ -22,7 +22,7 @@
           </svg>
         </div>
         <div style="min-width:0;">
-          <div class="brand-title">SonicLink <span style="font-weight:500;font-size:0.78rem;opacity:0.75;">v0.0.1</span></div>
+          <div class="brand-title">SonicLink <span style="font-weight:500;font-size:0.78rem;opacity:0.75;">v0.0.2</span></div>
           <div class="brand-sub" id="header-subtitle">Air-Gapped Acoustic Data Modem</div>
         </div>
       </div>
@@ -194,7 +194,7 @@
               <div id="pipe-hamming" class="pipeline-code">--</div>
             </div>
             <div class="pipeline-step">
-              <strong>4. Parallel Sound Frequencies (4 Simultaneous Tones)</strong>
+              <strong>4. Parallel Sound Frequencies (2 / 4 / 8 Simultaneous Tones)</strong>
               <div id="pipe-tones" class="pipeline-code">--</div>
             </div>
           </div>
@@ -227,9 +227,10 @@
           </div>
 
           <div class="m3-card">
-            <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">3</span>Scientific Research Methods Inside v0.0.1</h3>
+            <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">3</span>Scientific Research Methods Inside v0.0.2</h3>
             <ul style="margin:6px 0 0 18px;padding:0;font-size:0.84rem;line-height:1.55;color:var(--md-sys-color-on-surface-variant);">
               <li><strong>Pure Ultrasonic Band (14.2–16.7 kHz):</strong> Above everyday speech, fan noise, and room echo — achieving high reliability without ear irritation.</li>
+              <li><strong>Two-Way Auto-ARQ &amp; Adaptive Recovery:</strong> Devices exchange silent ACK/NACK handshakes when Mic is ON, auto-escalating retries to 2× MRC or 2-Ch Long-Range.</li>
               <li><strong>FFT Chirp Matched Filter:</strong> Uses radar/sonar pulse compression to lock onto weak signals from farther away.</li>
               <li><strong>Experimental 2-Ch Long-Range:</strong> Concentrates speaker power into 2 channels with 50 ms integration and 2× MRC payload combining (+9 dB margin!).</li>
               <li><strong>Experimental 8-Ch Turbo:</strong> Packs 16 coded bits per symbol across 8 orthogonal channels for 2× close-range throughput.</li>
@@ -290,7 +291,7 @@
           <div style="font-weight:600;font-size:0.9rem;">Speaker Output Level (Linear)</div>
           <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Zero-distortion linear peak (62% default; lower if speaker rattles)</div>
         </div>
-        <input id="setting-gain" type="range" min="25" max="80" value="62" style="width:120px;" />
+        <input id="setting-gain" type="range" min="25" max="80" value="62" aria-label="Speaker Output Level" style="width:120px;flex-shrink:0;" />
       </div>
 
       <div class="setting-row">
@@ -299,7 +300,7 @@
           <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Ignore own speaker while transmitting</div>
         </div>
         <label class="m3-switch">
-          <input id="setting-echo-guard" type="checkbox" checked />
+          <input id="setting-echo-guard" type="checkbox" checked aria-label="Half-Duplex Echo Guard" />
           <span class="m3-switch-track"></span>
         </label>
       </div>
@@ -310,6 +311,35 @@
           <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Reset adaptive room noise baseline</div>
         </div>
         <button id="btn-calibrate" class="btn btn-tonal" style="min-height:34px;padding:0 14px;font-size:0.8rem;" type="button">Calibrate</button>
+      </div>
+
+      <div class="setting-row" id="row-auto-arq">
+        <div>
+          <div style="font-weight:600;font-size:0.9rem;">
+            Two-Way Auto-ARQ Handshake
+            <span id="arq-status-pill" class="arq-status-pill paused">Mic Off</span>
+          </div>
+          <div id="arq-status-desc" style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">
+            Inactive — turn on Mic to enable automatic ACK/NACK &amp; retries
+          </div>
+        </div>
+        <label class="m3-switch">
+          <input id="setting-auto-arq" type="checkbox" checked aria-label="Two-Way Auto-ARQ Handshake" />
+          <span class="m3-switch-track"></span>
+        </label>
+      </div>
+
+      <div class="setting-row" id="row-arq-escalate">
+        <div>
+          <div style="font-weight:600;font-size:0.9rem;">Adaptive Link Recovery</div>
+          <div id="arq-escalate-desc" style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">
+            Auto-escalate retries to 2× MRC / 2-Ch Long-Range on NACK or timeout
+          </div>
+        </div>
+        <label class="m3-switch">
+          <input id="setting-arq-escalate" type="checkbox" checked aria-label="Adaptive Link Recovery" />
+          <span class="m3-switch-track"></span>
+        </label>
       </div>
 
       <!-- Experimental Features Section -->
@@ -334,7 +364,7 @@
             <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Automatically detects 2-Ch, 4-Ch, or 8-Ch &amp; 2× MRC</div>
           </div>
           <label class="m3-switch">
-            <input id="exp-auto-detect" type="checkbox" checked />
+            <input id="exp-auto-detect" type="checkbox" checked aria-label="Smart Auto-Detect RX" />
             <span class="m3-switch-track"></span>
           </label>
         </div>
@@ -345,7 +375,7 @@
             <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">FFT Sonar pulse compression for weak/far lock</div>
           </div>
           <label class="m3-switch">
-            <input id="exp-matched-filter" type="checkbox" checked />
+            <input id="exp-matched-filter" type="checkbox" checked aria-label="Chirp Matched-Filter Sync" />
             <span class="m3-switch-track"></span>
           </label>
         </div>
@@ -356,7 +386,7 @@
             <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Sends body twice (+3 dB soft combining gain)</div>
           </div>
           <label class="m3-switch">
-            <input id="exp-repeat-body" type="checkbox" />
+            <input id="exp-repeat-body" type="checkbox" aria-label="Payload 2× MRC Repetition" />
             <span class="m3-switch-track"></span>
           </label>
         </div>
@@ -367,7 +397,7 @@
             <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Soft send/receive tones outside data packets</div>
           </div>
           <label class="m3-switch">
-            <input id="exp-chimes" type="checkbox" checked />
+            <input id="exp-chimes" type="checkbox" checked aria-label="Audible UI Chimes" />
             <span class="m3-switch-track"></span>
           </label>
         </div>
@@ -378,7 +408,7 @@
             <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Feel a gentle pulse when data arrives</div>
           </div>
           <label class="m3-switch">
-            <input id="exp-haptics" type="checkbox" checked />
+            <input id="exp-haptics" type="checkbox" checked aria-label="Haptic Vibration Feedback" />
             <span class="m3-switch-track"></span>
           </label>
         </div>
@@ -389,7 +419,7 @@
             <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Play pitch-shifted ultrasonic sound on bubbles</div>
           </div>
           <label class="m3-switch">
-            <input id="exp-bat-replay" type="checkbox" checked />
+            <input id="exp-bat-replay" type="checkbox" checked aria-label="Bat-Detector Hear Wave Replay" />
             <span class="m3-switch-track"></span>
           </label>
         </div>
@@ -400,7 +430,7 @@
             <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Show sync correlation &amp; SNR log in Wave Lab</div>
           </div>
           <label class="m3-switch">
-            <input id="exp-debug-log" type="checkbox" />
+            <input id="exp-debug-log" type="checkbox" aria-label="Scientific Debug Log" />
             <span class="m3-switch-track"></span>
           </label>
         </div>

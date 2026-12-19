@@ -17,6 +17,7 @@ export class AcousticAudioEngine {
     this.isListening = false;
     this.isTransmitting = false;
     this.echoGuardEnabled = true;
+    this._allowSelfReceive = false;
     this.suppressRxUntil = 0;
 
     this.onAudioChunk = options.onAudioChunk || (() => {});
@@ -120,7 +121,7 @@ export class AcousticAudioEngine {
 
   _handleIncomingChunk(samples) {
     const now = performance.now();
-    if (this.echoGuardEnabled && (this.isTransmitting || now < this.suppressRxUntil)) {
+    if (this.echoGuardEnabled && !this._allowSelfReceive && (this.isTransmitting || now < this.suppressRxUntil)) {
       return;
     }
     this.onAudioChunk(samples);
@@ -151,6 +152,9 @@ export class AcousticAudioEngine {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      if (!this.isTransmitting) {
+        this.suppressRxUntil = Math.max(this.suppressRxUntil, performance.now() + 260);
+      }
       osc.start(now);
       osc.stop(now + 0.18);
     } catch (_) {
@@ -176,7 +180,10 @@ export class AcousticAudioEngine {
     const buf = ctx.createBuffer(1, samples.length, sampleRate);
     buf.copyToChannel(samples, 0);
 
-    this.suppressRxUntil = performance.now() + (samples.length / sampleRate) * 1000 + 120;
+    this.suppressRxUntil = Math.max(
+      this.suppressRxUntil,
+      performance.now() + (samples.length / sampleRate) * 1000 + 120
+    );
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.connect(ctx.destination);
@@ -196,9 +203,8 @@ export class AcousticAudioEngine {
     const audioBuffer = ctx.createBuffer(1, modulated.samples.length, ctx.sampleRate);
     audioBuffer.copyToChannel(modulated.samples, 0);
 
-    const prevGuard = this.echoGuardEnabled;
     if (allowSelfReceive) {
-      this.echoGuardEnabled = false;
+      this._allowSelfReceive = true;
     }
 
     this.isTransmitting = true;
@@ -211,9 +217,9 @@ export class AcousticAudioEngine {
       source.onended = () => {
         this.isTransmitting = false;
         if (allowSelfReceive) {
-          this.echoGuardEnabled = prevGuard;
+          this._allowSelfReceive = false;
         } else {
-          this.suppressRxUntil = performance.now() + 140;
+          this.suppressRxUntil = Math.max(this.suppressRxUntil, performance.now() + 140);
         }
         this.onTxStateChange(false, modulated);
         resolve();

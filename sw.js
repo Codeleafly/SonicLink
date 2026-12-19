@@ -1,4 +1,4 @@
-const CACHE_NAME = 'soniclink-cache-r6';
+const CACHE_NAME = 'soniclink-cache-r8';
 
 const CORE_ASSETS = [
   './',
@@ -13,6 +13,7 @@ const CORE_ASSETS = [
   './js/protocol/hamming.js',
   './js/protocol/interleave.js',
   './js/protocol/packet.js',
+  './js/protocol/arq.js',
   './js/dsp/config.js',
   './js/dsp/fft.js',
   './js/dsp/modulator.js',

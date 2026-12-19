@@ -4,7 +4,7 @@ Instructions and non-obvious constraints for AI coding agents working on **Sonic
 
 ## Hard Constraints
 - **Zero external dependencies & no build step:** Pure HTML, CSS, and native ES Modules (`type="module"`) only. Do not add npm packages, bundlers, frameworks, or other languages.
-- **App language & version:** All UI copy, comments, guides, and docs must stay in **English**. Keep the user-facing version label at **`v0.0.1`** unless explicitly asked to bump it.
+- **App language & version:** All UI copy, comments, guides, and docs must stay in **English**. Keep the user-facing version label at **`v0.0.2`** unless explicitly asked to bump it.
 - **Deferred features:** Do **not** add a QR code generator until requested. Do **not** re-add the removed audible Musical Mode (`1.8–4.5 kHz`); data runs exclusively in the pure-ultrasonic/near-silent band (`14.2–16.7 kHz`).
 - **Offline-first PWA:** Relative paths only (`./...`) so the app works on both `http://localhost` and the GitHub Pages subpath (`/SonicLink/`).
 
@@ -13,7 +13,8 @@ Instructions and non-obvious constraints for AI coding agents working on **Sonic
   - `crc8.js`: CRC-8 (`0x07`).
   - `hamming.js`: Hamming(8,4) SECDED + Chase-2 soft LLR decoder (`decodeHamming84Soft`).
   - `interleave.js`: Bijective time-frequency interleaver (uses wide `stride = Math.max(3, Math.floor(m / 4))` and row rotation). Keep forward/inverse mappings exact bijections for any `m >= 1`.
-  - `packet.js`: Encodes 8-byte MRC dual-diversity header (Copy 2 rotated by `+2` channels) + interleaved body. `FLAG_REPEAT_BODY` (`0x01`) is stored inside `meta` so the receiver auto-detects `1×` vs `2× MRC` body repetition.
+  - `packet.js`: Encodes 8-byte MRC dual-diversity header (Copy 2 rotated by `+2` channels) + interleaved body. `FLAG_REPEAT_BODY` (`0x01`) is stored inside `meta` so the receiver auto-detects `1×` vs `2× MRC` body repetition. Bits `5–6` encode packet type (`PKT_DATA`, `PKT_ACK`, `PKT_NACK`) and `FLAG_ARQ_SEQ` (`0x08`) marks the leading `seqId` byte on ARQ `DATA` frames.
+  - `arq.js`: Pure-JS Stop-and-Wait ARQ policy, `computeArqTimeoutMs`, `decideRetryStrategy`, `maySendNackForError`, `doesControlMatchPending` (`seqId === 0` wildcard on `HEADER_FAIL` / `WEAK_SIGNAL`), and `ArqSessionTracker` (bounded `(senderId, seqId)` dedup). Auto-ARQ is default **ON** when Mic is active and auto-**OFF** when Mic is off.
 - **`js/dsp/`** — Pure JS DSP with zero DOM or Web Audio references (must run directly in Node.js):
   - `config.js`: Profiles `standard` (`4-Ch`, `14.6–16.5 kHz`), `longrange` (`2-Ch`, `14.6–15.4 kHz`, `50 ms` core, default `2× MRC`), `turbo8` (`8-Ch`, `14.2–16.7 kHz`). Gray-coded (`DIBIT_TO_TONE` / `TONE_TO_DIBIT`).
   - `fft.js`: Radix-2 FFT/IFFT, Goertzel power detector, and `matchChirpsMulti()` (single shared forward FFT across all chirp templates).

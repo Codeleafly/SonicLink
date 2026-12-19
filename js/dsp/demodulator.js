@@ -12,7 +12,13 @@ import {
   matchChirpsMulti
 } from './fft.js';
 import { generateChirpTemplate } from './modulator.js';
-import { decodeHeaderFromLlrs, decodeBodyFromLlrs, MAX_PAYLOAD_BYTES } from '../protocol/packet.js';
+import {
+  decodeHeaderFromLlrs,
+  decodeBodyFromLlrs,
+  MAX_PAYLOAD_BYTES,
+  NACK_REASON,
+  NACK_REASON_LABELS
+} from '../protocol/packet.js';
 
 const ALL_PROFILE_IDS = Object.keys(PROFILES);
 const AUTO_FFT_SIZE = 16384;
@@ -178,6 +184,7 @@ export class AcousticDemodulator {
     this.channelSnrCount = 0;
     this.lastSyncMethod = 'NONE';
     this.lastMatchPeak = 0;
+    this.lastAbortAdvanceCursor = 0;
 
     this.hpfX1 = 0; this.hpfY1 = 0;
     this.hpfX2 = 0; this.hpfY2 = 0;
@@ -373,6 +380,11 @@ export class AcousticDemodulator {
     this.channelSnrCount = 0;
     this.lastSyncMethod = method;
     this.lastMatchPeak = Number(matchPeak.toFixed(2));
+    // Advance past the matched chirp on abort so the same failing chirp never loops
+    this.lastAbortAdvanceCursor =
+      method === 'AUTO-MF' || method === 'CHIRP-MF'
+        ? bestOffset
+        : this.triggerCursor + this.hopSamples;
     this.onSync({
       profileId: this.activeProfileId,
       syncHits,
@@ -564,17 +576,22 @@ export class AcousticDemodulator {
         const lastIdx = this.nextSymStart + (this.headerPhysCount - 1) * this.symSamples + this.coreSamples;
         if (this.buffer.length < lastIdx) break;
 
+        let hdrSigSum = 0;
         for (let k = 0; k < this.headerPhysCount; k++) {
           const res = this._analyzeWindow(this.nextSymStart + k * this.symSamples);
           this._pushPhysLlrsToByteList(res.llrs, this.headerByteLlrs);
           this.snrSamples.push(10 * Math.log10(Math.max(1, res.snrLinear)));
+          hdrSigSum += res.avgSig;
           this._recordCsi(res.channelSnrDb);
         }
         this.nextSymStart += this.headerPhysCount * this.symSamples;
         this.pendingNibbleLlrs = null;
 
+        const avgHeaderSig = hdrSigSum / Math.max(1, this.headerPhysCount);
+        const headerTooWeak = this.noiseFloor > 0 && avgHeaderSig < this.noiseFloor * 3.8;
         const hdr = decodeHeaderFromLlrs(this.headerByteLlrs);
         if (
+          headerTooWeak ||
           hdr.doubleErrors > 0 ||
           hdr.payloadLen === 0 ||
           hdr.payloadLen > MAX_PAYLOAD_BYTES
@@ -584,9 +601,21 @@ export class AcousticDemodulator {
           const hint = avgHeaderSnr < 5.5
             ? 'Weak ultrasonic signal — point speaker toward mic or try Long-Range 2-Ch'
             : 'Noisy header — retrying';
-          this.onError(hint);
+          this.onError(hint, {
+            reasonCode: NACK_REASON.HEADER_FAIL,
+            reasonLabel: NACK_REASON_LABELS[NACK_REASON.HEADER_FAIL],
+            avgSnrDb: Number(avgHeaderSnr.toFixed(1)),
+            senderId: null,
+            seqId: 0,
+            flags: null,
+            packetType: null,
+            hasArqSeq: false,
+            repeatBody: false,
+            profileId: this.activeProfileId,
+            syncMethod: this.lastSyncMethod
+          });
           this.onDebug(`HEADER ABORT len=${hdr.payloadLen} dblErr=${hdr.doubleErrors} snr=${avgHeaderSnr.toFixed(1)}dB`);
-          this.scanCursor = this.triggerCursor + this.hopSamples;
+          this.scanCursor = Math.max(this.triggerCursor + this.hopSamples, this.lastAbortAdvanceCursor);
           this.state = 'IDLE';
           continue;
         }
@@ -604,11 +633,33 @@ export class AcousticDemodulator {
           this.buffer.length >= this.nextSymStart + this.coreSamples
         ) {
           const res = this._analyzeWindow(this.nextSymStart);
-          if (res.matchedPeakCount <= Math.floor(chCount * 0.25) && res.snrLinear < 1.65) {
+          const lowPower =
+            this.noiseFloor > 0
+              ? (res.avgSig < this.noiseFloor * 4.0 && res.snrLinear < 3.6)
+              : res.snrLinear < 1.65;
+          const isWeak =
+            lowPower ||
+            (res.matchedPeakCount <= Math.floor(chCount * 0.25) && res.snrLinear < 1.65);
+          if (isWeak) {
             this.consecutiveWeakSyms++;
             if (this.consecutiveWeakSyms >= 5) {
-              this.onError('Signal lost mid-packet — listening again');
-              this.scanCursor = this.triggerCursor + this.hopSamples;
+              const avgAbortSnr =
+                this.snrSamples.reduce((a, b) => a + b, 0) / Math.max(1, this.snrSamples.length);
+              this.onError('Signal lost mid-packet — listening again', {
+                reasonCode: NACK_REASON.WEAK_SIGNAL,
+                reasonLabel: NACK_REASON_LABELS[NACK_REASON.WEAK_SIGNAL],
+                avgSnrDb: Number(avgAbortSnr.toFixed(1)),
+                senderId: this.headerInfo?.senderId ?? null,
+                seqId: 0,
+                flags: this.headerInfo?.flags ?? null,
+                packetType: this.headerInfo?.packetType ?? null,
+                hasArqSeq: Boolean(this.headerInfo?.hasArqSeq),
+                repeatBody: Boolean(this.headerInfo?.repeatBody),
+                profileId: this.activeProfileId,
+                syncMethod: this.lastSyncMethod
+              });
+              this.onDebug(`PAYLOAD ABORT weak_syms=5 snr=${avgAbortSnr.toFixed(1)}dB type=${this.headerInfo?.packetType ?? '?'}`);
+              this.scanCursor = Math.max(this.triggerCursor + this.hopSamples, this.lastAbortAdvanceCursor);
               this.state = 'IDLE';
               aborted = true;
               break;
@@ -649,8 +700,15 @@ export class AcousticDemodulator {
           Number((v / Math.max(1, this.channelSnrCount)).toFixed(1))
         );
 
+        const failReasonCode = !decoded.valid
+          ? (!decoded.crcValid ? NACK_REASON.CRC_FAIL : NACK_REASON.HEADER_FAIL)
+          : null;
+
         this.onPacket({
           ...decoded,
+          reasonCode: decoded.reasonCode ?? failReasonCode,
+          reasonLabel: decoded.reasonLabel ?? (failReasonCode ? NACK_REASON_LABELS[failReasonCode] : null),
+          avgSnrDb: Number(avgSnrDb.toFixed(1)),
           snrDb: Number(avgSnrDb.toFixed(1)),
           durationMs,
           codedBps,

@@ -66,10 +66,10 @@ export class WaveLabVisualizer {
 
   updatePipeline(info) {
     if (!info) return;
-    this.pipeTextEl.textContent = info.text;
-    this.pipeBinaryEl.textContent = info.binary;
-    this.pipeHammingEl.textContent = info.hamming;
-    this.pipeTonesEl.textContent = info.tones;
+    if (this.pipeTextEl) this.pipeTextEl.textContent = info.text;
+    if (this.pipeBinaryEl) this.pipeBinaryEl.textContent = info.binary;
+    if (this.pipeHammingEl) this.pipeHammingEl.textContent = info.hamming;
+    if (this.pipeTonesEl) this.pipeTonesEl.textContent = info.tones;
   }
 
   updateCsi(channelSnrDb) {
@@ -127,23 +127,29 @@ export class WaveLabVisualizer {
     const maxHz = profile.spectrumMaxHz;
 
     // Highlight active carrier channel zones (2, 4, or 8 lanes)
-    ctx.fillStyle = primary + '22';
+    ctx.save();
+    ctx.fillStyle = primary;
+    ctx.globalAlpha = 0.14;
     for (let c = 0; c < profile.channelCount; c++) {
       const ch = profile.channels[c];
       const x1 = ((ch[0] - 25 - minHz) / (maxHz - minHz)) * w;
       const x2 = ((ch[3] + 25 - minHz) / (maxHz - minHz)) * w;
       ctx.fillRect(x1, 0, Math.max(3, x2 - x1), h);
     }
+    ctx.restore();
 
     ctx.fillStyle = labelColor;
     ctx.font = `${10 * dpr}px ui-monospace, monospace`;
     for (let hz = Math.ceil(minHz / 1000) * 1000; hz <= maxHz; hz += 1000) {
       const x = ((hz - minHz) / (maxHz - minHz)) * w;
-      ctx.strokeStyle = outline + '66';
+      ctx.save();
+      ctx.strokeStyle = outline;
+      ctx.globalAlpha = 0.45;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h - 16 * dpr);
       ctx.stroke();
+      ctx.restore();
       ctx.fillText(`${(hz / 1000).toFixed(0)}k`, Math.min(w - 22 * dpr, x + 3 * dpr), h - 4 * dpr);
     }
 
@@ -200,15 +206,14 @@ export class WaveLabVisualizer {
     ctx.beginPath();
 
     const len = this.latestFrame.length;
-    const step = Math.max(1, Math.floor(len / (w / dpr)));
-    let idx = 0;
-
-    for (let x = 0; x <= w; x += Math.max(1, Math.floor(w / (len / step)))) {
-      const sample = this.latestFrame[Math.min(len - 1, idx)] || 0;
+    const points = Math.min(len, Math.max(64, Math.floor(w / dpr)));
+    for (let i = 0; i < points; i++) {
+      const sampleIdx = Math.min(len - 1, Math.floor((i / Math.max(1, points - 1)) * (len - 1)));
+      const x = (i / Math.max(1, points - 1)) * w;
+      const sample = this.latestFrame[sampleIdx] || 0;
       const y = h / 2 - sample * (h * 0.44);
-      if (idx === 0) ctx.moveTo(x, y);
+      if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
-      idx += step;
     }
     ctx.stroke();
   }

@@ -1,4 +1,23 @@
-import { encodePacket, buildPipelineInspect } from './protocol/packet.js';
+import {
+  encodePacket,
+  encodeAckPacket,
+  encodeNackPacket,
+  buildPipelineInspect,
+  PKT_ACK,
+  PKT_NACK,
+  PKT_RSVD,
+  NACK_REASON,
+  NACK_REASON_LABELS
+} from './protocol/packet.js';
+import {
+  ARQ_TURNAROUND_MS,
+  ARQ_MAX_RETRIES,
+  computeArqTimeoutMs,
+  decideRetryStrategy,
+  maySendNackForError,
+  doesControlMatchPending,
+  ArqSessionTracker
+} from './protocol/arq.js';
 import { getProfile, estimateTxStats } from './dsp/config.js';
 import { modulatePacket, shiftUltrasonicToAudible } from './dsp/modulator.js';
 import { AcousticDemodulator } from './dsp/demodulator.js';
@@ -16,14 +35,28 @@ const PROFILE_DESCS = {
 };
 
 /**
- * SonicLink v0.0.1 Application Coordinator (Pure Ultrasonic + Experimental Lab).
+ * SonicLink v0.0.2 Application Coordinator (Pure Ultrasonic + Two-Way Auto-ARQ).
  */
 class SonicLinkApp {
   constructor() {
     this.profileId = localStorage.getItem('soniclink-profile') || 'standard';
-    this.gain = Number(localStorage.getItem('soniclink-gain-v2') || 0.62);
-    this.senderId = Number(localStorage.getItem('soniclink-sender-id') || Math.floor(Math.random() * 14) + 1);
+    const savedGain = Number(localStorage.getItem('soniclink-gain-v2'));
+    this.gain = Number.isFinite(savedGain) && savedGain >= 0.25 && savedGain <= 0.80 ? savedGain : 0.62;
+    const savedId = Number(localStorage.getItem('soniclink-sender-id'));
+    this.senderId = Number.isInteger(savedId) && savedId >= 1 && savedId <= 15
+      ? savedId
+      : (Math.floor(Math.random() * 14) + 1);
     localStorage.setItem('soniclink-sender-id', String(this.senderId));
+
+    // Core ARQ Preferences (default ON when Mic is active; auto-OFF when Mic is off)
+    this.arqEnabled = this._readBool('soniclink-arq-v1', true);
+    this.arqEscalate = this._readBool('soniclink-arq-escalate-v1', true);
+    this.arqTracker = new ArqSessionTracker();
+    this.pendingTx = null;
+    this._arqReplyTimer = null;
+    this._arqReplyType = null;
+    this._arqReplyInFlight = false;
+    this._loopbackSuppressNackUntil = 0;
 
     // Experimental Feature Flags (Auto-Detect RX ON by default!)
     this.exp = {
@@ -80,9 +113,10 @@ class SonicLinkApp {
         document.getElementById('lab-rx-state').textContent = `DECODING ${receivedSymbols}/${totalSymbols}`;
         document.getElementById('metric-snr').textContent = `${snrDb.toFixed(1)} dB`;
       },
-      onError: (reason) => {
+      onError: (reason, errorMeta) => {
         document.getElementById('lab-rx-state').textContent = 'LISTENING';
         showSnackbar(reason, 2200);
+        this._handleDemodError(reason, errorMeta);
       },
       onPacket: (pkt) => this._handleDecodedPacket(pkt)
     });
@@ -111,6 +145,11 @@ class SonicLinkApp {
         this.demodulator.setSampleRate(sampleRate);
         this.visualizer.setSampleRate(sampleRate);
         this._updateMicChip(listening);
+        if (!listening) {
+          this._cancelPendingArq('Mic turned off');
+        }
+        this._updateArqSettingsUI();
+        this._refreshComposerEstimate();
       }
     });
 
@@ -119,11 +158,13 @@ class SonicLinkApp {
     this._initOfflineAndNetworkStatus();
     this._updateAutoRxUI();
     this._updateProfileUI();
+    this._updateArqSettingsUI();
+    this._refreshComposerEstimate();
     this._updateDebugVisibility();
     this.visualizer.start();
 
     this.chatUI.addSystemMessage(
-      'Welcome to SonicLink v0.0.1! Smart Auto-Detect RX is ON — receive 2-Ch Long-Range, 4-Ch Standard, or 8-Ch Turbo automatically with zero manual setup!'
+      'Welcome to SonicLink v0.0.2! Smart Auto-Detect RX and Two-Way Auto-ARQ (when Mic is ON) are ready — receive 2-Ch, 4-Ch, or 8-Ch waves automatically!'
     );
   }
 
@@ -148,25 +189,103 @@ class SonicLinkApp {
     if (card) card.style.display = this.exp.debugLog ? 'block' : 'none';
   }
 
+  _isArqActive() {
+    return Boolean(this.arqEnabled && this.audioEngine.isListening);
+  }
+
+  _isArqEscalateActive() {
+    return Boolean(this._isArqActive() && this.arqEscalate);
+  }
+
+  _updateArqSettingsUI() {
+    const micOn = this.audioEngine.isListening;
+    const rowArq = document.getElementById('row-auto-arq');
+    const rowEsc = document.getElementById('row-arq-escalate');
+    const pill = document.getElementById('arq-status-pill');
+    const desc = document.getElementById('arq-status-desc');
+    const escDesc = document.getElementById('arq-escalate-desc');
+    const cbArq = document.getElementById('setting-auto-arq');
+    const cbEsc = document.getElementById('setting-arq-escalate');
+
+    if (cbArq) cbArq.checked = this.arqEnabled;
+    if (cbEsc) {
+      cbEsc.checked = this.arqEscalate;
+      cbEsc.disabled = !micOn || !this.arqEnabled;
+    }
+
+    if (!micOn) {
+      rowArq?.classList.add('is-inactive');
+      rowEsc?.classList.add('is-inactive');
+      if (pill) {
+        pill.className = 'arq-status-pill paused';
+        pill.textContent = 'Mic Off';
+      }
+      if (desc) {
+        desc.textContent = this.arqEnabled
+          ? 'Inactive — turn on Mic to enable automatic ACK/NACK & retries'
+          : 'Off — disabled manually (Mic is also off)';
+      }
+      if (escDesc) {
+        escDesc.textContent = 'Inactive — requires Mic ON and Auto-ARQ enabled';
+      }
+    } else if (this.arqEnabled) {
+      rowArq?.classList.remove('is-inactive');
+      rowEsc?.classList.toggle('is-inactive', !this.arqEscalate);
+      if (pill) {
+        pill.className = 'arq-status-pill active';
+        pill.textContent = 'Active';
+      }
+      if (desc) {
+        desc.textContent = '2-way ACK/NACK handshake & automatic retries active';
+      }
+      if (escDesc) {
+        escDesc.textContent = this.arqEscalate
+          ? 'Auto-escalates retries to 2× MRC / 2-Ch Long-Range on NACK or timeout'
+          : 'Off — retries stay on your current TX profile';
+      }
+    } else {
+      rowArq?.classList.remove('is-inactive');
+      rowEsc?.classList.add('is-inactive');
+      if (pill) {
+        pill.className = 'arq-status-pill';
+        pill.textContent = 'Off';
+      }
+      if (desc) {
+        desc.textContent = 'Disabled — messages send one-way without waiting for ACK';
+      }
+      if (escDesc) {
+        escDesc.textContent = 'Inactive — enable Two-Way Auto-ARQ Handshake first';
+      }
+    }
+  }
+
+  _refreshComposerEstimate() {
+    const msgInput = document.getElementById('msg-input');
+    const charCount = document.getElementById('char-count');
+    const txEstimate = document.getElementById('tx-estimate');
+    if (!msgInput || !charCount || !txEstimate) return;
+
+    const text = msgInput.value;
+    const rawBytes = new TextEncoder().encode(text).length;
+    const arqOverhead = this._isArqActive() ? 1 : 0;
+    const bytes = rawBytes > 0 ? rawBytes + arqOverhead : 0;
+    charCount.textContent = `${text.length}/140`;
+    if (bytes > 0) {
+      const est = estimateTxStats(bytes, this.profileId, this.exp.repeatBody);
+      txEstimate.textContent = `~${(est.totalMs / 1000).toFixed(2)}s · ${est.codedBps} bps · ${est.symbolCount} sym${est.repeatPayload ? ' · 2x MRC' : ''}${this._isArqActive() ? ' · ARQ' : ''}`;
+    } else {
+      txEstimate.textContent = `Ready · Ultrasonic ${getProfile(this.profileId).label}${this._isArqActive() ? ' · Auto-ARQ' : ''}`;
+    }
+  }
+
   _bindEvents() {
     initModalCloseHandlers();
 
     const msgInput = document.getElementById('msg-input');
-    const charCount = document.getElementById('char-count');
-    const txEstimate = document.getElementById('tx-estimate');
-
     msgInput.addEventListener('input', () => {
       msgInput.style.height = 'auto';
       msgInput.style.height = `${Math.min(96, msgInput.scrollHeight)}px`;
-      const text = msgInput.value;
-      const bytes = new TextEncoder().encode(text).length;
-      charCount.textContent = `${text.length}/140`;
-      if (bytes > 0) {
-        const est = estimateTxStats(bytes, this.profileId, this.exp.repeatBody);
-        txEstimate.textContent = `~${(est.totalMs / 1000).toFixed(2)}s · ${est.codedBps} bps · ${est.symbolCount} sym${est.repeatPayload ? ' · 2x MRC' : ''}`;
-      } else {
-        txEstimate.textContent = `Ready · Ultrasonic ${getProfile(this.profileId).label}`;
-      }
+      this._refreshComposerEstimate();
     });
 
     msgInput.addEventListener('keydown', (e) => {
@@ -208,7 +327,8 @@ class SonicLinkApp {
 
     document.getElementById('btn-clear-debug')?.addEventListener('click', () => {
       this.debugLines = [];
-      document.getElementById('debug-log-output').textContent = 'Log cleared.';
+      const out = document.getElementById('debug-log-output');
+      if (out) out.textContent = 'Log cleared.';
     });
 
     const gainSlider = document.getElementById('setting-gain');
@@ -228,6 +348,37 @@ class SonicLinkApp {
       showSnackbar('Room noise floor recalibrated!');
     });
 
+    // Core Auto-ARQ & Adaptive Link Recovery Settings (coupled to Mic state)
+    const arqToggle = document.getElementById('setting-auto-arq');
+    if (arqToggle) {
+      arqToggle.checked = this.arqEnabled;
+      arqToggle.addEventListener('change', () => {
+        this.arqEnabled = arqToggle.checked;
+        localStorage.setItem('soniclink-arq-v1', String(this.arqEnabled));
+        if (!this.arqEnabled) {
+          this._cancelPendingArq('Auto-ARQ disabled');
+        }
+        this._updateArqSettingsUI();
+        this._refreshComposerEstimate();
+        if (this.arqEnabled && !this.audioEngine.isListening) {
+          showSnackbar('Auto-ARQ saved ON — turn on Mic to activate.');
+        } else {
+          showSnackbar(`Two-Way Auto-ARQ: ${this.arqEnabled ? 'ON' : 'OFF'}`);
+        }
+      });
+    }
+
+    const arqEscalateToggle = document.getElementById('setting-arq-escalate');
+    if (arqEscalateToggle) {
+      arqEscalateToggle.checked = this.arqEscalate;
+      arqEscalateToggle.addEventListener('change', () => {
+        this.arqEscalate = arqEscalateToggle.checked;
+        localStorage.setItem('soniclink-arq-escalate-v1', String(this.arqEscalate));
+        this._updateArqSettingsUI();
+        showSnackbar(`Adaptive Link Recovery: ${this.arqEscalate ? 'ON' : 'OFF'}`);
+      });
+    }
+
     // Experimental Feature Controls
     document.querySelectorAll('[data-profile-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -243,6 +394,7 @@ class SonicLinkApp {
       showSnackbar(`Chirp Matched-Filter Sync: ${on ? 'ON' : 'OFF (Goertzel)'}`);
     });
     this._wireExpToggle('exp-repeat-body', 'soniclink-exp-repeat', 'repeatBody', (on) => {
+      this._refreshComposerEstimate();
       showSnackbar(`Payload 2× MRC Repetition: ${on ? 'ON (+3 dB)' : 'OFF'}`);
     });
     this._wireExpToggle('exp-chimes', 'soniclink-exp-chimes', 'chimes');
@@ -400,6 +552,7 @@ class SonicLinkApp {
     this.visualizer.setProfile(profileId);
     this._updateProfileUI();
     this._updateAutoRxUI();
+    this._refreshComposerEstimate();
     showSnackbar(`TX Profile: ${profile.label}`);
   }
 
@@ -426,44 +579,323 @@ class SonicLinkApp {
     };
   }
 
+  _cancelPendingArq(statusReason = null) {
+    if (this._arqReplyTimer) {
+      clearTimeout(this._arqReplyTimer);
+      this._arqReplyTimer = null;
+      this._arqReplyType = null;
+    }
+    if (this.pendingTx) {
+      const pending = this.pendingTx;
+      if (pending.timeoutId) {
+        clearTimeout(pending.timeoutId);
+        pending.timeoutId = null;
+      }
+      this.pendingTx = null;
+      if (statusReason && pending.msgEl) {
+        this.chatUI.updateMessageStatus(pending.msgEl, {
+          text: statusReason,
+          kind: 'pending'
+        });
+      }
+    }
+  }
+
+  _scheduleArqTimeout(pending) {
+    if (pending.timeoutId) clearTimeout(pending.timeoutId);
+    const timeoutMs = computeArqTimeoutMs(pending.profileId);
+    pending.timeoutId = setTimeout(() => {
+      if (this.pendingTx !== pending) return;
+      this._handleArqRetry('TIMEOUT');
+    }, timeoutMs);
+  }
+
+  _scheduleControlReply({ type, seqId, reasonCode = 0, snrDb = 0, replyProfileId = null, afterChime = false }) {
+    if (!this._isArqActive()) return;
+    // Never let a stray NACK cancel an already-queued ACK reply
+    if (this._arqReplyTimer && this._arqReplyType === PKT_ACK && type === PKT_NACK) {
+      this._appendDebug(`ARQ KEEP queued ACK (skipping stray NACK #${seqId})`);
+      return;
+    }
+    if (this._arqReplyTimer) {
+      clearTimeout(this._arqReplyTimer);
+      this._arqReplyTimer = null;
+      this._arqReplyType = null;
+    }
+
+    const targetProfileId = replyProfileId || this.profileId;
+    const replyRepeat = getProfile(targetProfileId).defaultRepeatPayload;
+    const reasonLabel = NACK_REASON_LABELS[reasonCode] || 'ERR';
+
+    this._arqReplyType = type;
+    this._arqReplyTimer = setTimeout(async () => {
+      this._arqReplyTimer = null;
+      this._arqReplyType = null;
+      if (!this._isArqActive() || this.audioEngine.isTransmitting || this._arqReplyInFlight) {
+        return;
+      }
+      // Never emit a NACK while we ourselves are awaiting an ACK/NACK reply
+      if (type === PKT_NACK && this.pendingTx) {
+        return;
+      }
+
+      this._arqReplyInFlight = true;
+      try {
+        const ctrlPkt = type === PKT_ACK
+          ? encodeAckPacket(seqId, snrDb, this.senderId, { repeatBody: replyRepeat })
+          : encodeNackPacket(seqId, reasonCode, snrDb, this.senderId, { repeatBody: replyRepeat });
+
+        const tag = type === PKT_ACK
+          ? `ACK #${seqId}`
+          : `NACK #${seqId} (${reasonLabel})`;
+
+        this._appendDebug(
+          `ARQ TX ${tag} [${targetProfileId}${replyRepeat ? '+2xMRC' : ''}] snr=${Math.round(snrDb)}dB`
+        );
+
+        await this.audioEngine.transmitSymbols(ctrlPkt.symbols, {
+          profileId: targetProfileId,
+          gain: this.gain
+        });
+
+        this.chatUI.addSystemMessage(`Sent ${tag}`);
+
+        if (afterChime && this.exp.chimes && !this.pendingTx && !this._arqReplyTimer) {
+          setTimeout(() => {
+            if (!this.audioEngine.isTransmitting && !this.pendingTx && !this._arqReplyTimer) {
+              this.audioEngine.playChime('rx');
+            }
+          }, 40);
+        }
+      } catch (err) {
+        this._appendDebug(`ARQ CTRL TX ERR: ${err.message}`);
+      } finally {
+        this._arqReplyInFlight = false;
+      }
+    }, ARQ_TURNAROUND_MS);
+  }
+
+  async _handleArqRetry(reasonCode) {
+    const pending = this.pendingTx;
+    if (!pending || pending.txInFlight) return;
+
+    if (pending.timeoutId) {
+      clearTimeout(pending.timeoutId);
+      pending.timeoutId = null;
+    }
+
+    if (!this._isArqActive()) {
+      this.pendingTx = null;
+      this.chatUI.updateMessageStatus(pending.msgEl, {
+        text: 'Sent (Mic off — no ACK wait)',
+        kind: 'pending'
+      });
+      return;
+    }
+
+    // Avoid overlapping with an in-flight ACK/NACK or other TX; defer retry briefly
+    if (this.audioEngine.isTransmitting || this._arqReplyInFlight) {
+      pending.timeoutId = setTimeout(() => {
+        if (this.pendingTx !== pending) return;
+        this._handleArqRetry(reasonCode);
+      }, 250);
+      return;
+    }
+
+    const decision = decideRetryStrategy({
+      currentProfileId: pending.profileId,
+      currentRepeatBody: pending.repeatBody,
+      reasonCode,
+      retryCount: pending.retryCount,
+      escalateEnabled: this._isArqEscalateActive()
+    });
+
+    if (!decision.shouldRetry) {
+      this.pendingTx = null;
+      this.chatUI.updateMessageStatus(pending.msgEl, {
+        text: 'Unconfirmed',
+        kind: 'error'
+      });
+      this._appendDebug(`ARQ FAIL seq=${pending.seqId} (max retries=${ARQ_MAX_RETRIES} reached)`);
+      return;
+    }
+
+    pending.retryCount = decision.retryNum;
+    pending.profileId = decision.profileId;
+    pending.repeatBody = decision.repeatBody;
+    pending.txInFlight = true;
+
+    if (decision.escalated) {
+      this._appendDebug(
+        `ARQ ESCALATE seq=${pending.seqId} -> ${decision.profileId}${decision.repeatBody ? '+2xMRC' : ''}`
+      );
+    }
+    this._appendDebug(
+      `ARQ TX seq=${pending.seqId} retry=${decision.retryNum}/${ARQ_MAX_RETRIES} [${decision.profileId}${decision.repeatBody ? '+2xMRC' : ''}]`
+    );
+
+    this.chatUI.updateMessageStatus(pending.msgEl, {
+      text: `Retry ${decision.retryNum}/${ARQ_MAX_RETRIES} (${decision.shortDesc})`,
+      kind: 'fixed',
+      mrcPayloadUsed: decision.repeatBody
+    });
+
+    try {
+      const retryPkt = encodePacket(pending.text, this.senderId, 0, {
+        repeatBody: pending.repeatBody,
+        seqId: pending.seqId
+      });
+      this.visualizer.updatePipeline(buildPipelineInspect(retryPkt, pending.profileId));
+
+      await this.audioEngine.transmitSymbols(retryPkt.symbols, {
+        profileId: pending.profileId,
+        gain: this.gain
+      });
+
+      if (this.pendingTx !== pending || !this._isArqActive()) {
+        return;
+      }
+      pending.txInFlight = false;
+      this._scheduleArqTimeout(pending);
+    } catch (err) {
+      pending.txInFlight = false;
+      this._appendDebug(`ARQ RETRY ERR: ${err.message}`);
+      this.pendingTx = null;
+      this.chatUI.updateMessageStatus(pending.msgEl, {
+        text: 'Unconfirmed',
+        kind: 'error'
+      });
+    }
+  }
+
+  _handleDemodError(reason, errorMeta) {
+    if (!this._isArqActive()) return;
+    if (!errorMeta) return;
+    if (performance.now() < this._loopbackSuppressNackUntil) {
+      this._appendDebug(`ARQ SUPPRESS NACK (${errorMeta.reasonLabel || 'ERR'}) — loopback test active`);
+      return;
+    }
+
+    if (this.pendingTx) {
+      this._appendDebug(`ARQ SUPPRESS NACK (${errorMeta.reasonLabel || 'ERR'}) — awaiting ACK seq=${this.pendingTx.seqId}`);
+      return;
+    }
+
+    if (!maySendNackForError(errorMeta, Boolean(this.pendingTx))) {
+      return;
+    }
+
+    this._scheduleControlReply({
+      type: PKT_NACK,
+      seqId: errorMeta.seqId ?? 0,
+      reasonCode: errorMeta.reasonCode || NACK_REASON.HEADER_FAIL,
+      snrDb: errorMeta.avgSnrDb ?? 0,
+      replyProfileId: errorMeta.profileId || this.profileId
+    });
+  }
+
   async _sendCurrentMessage() {
     const input = document.getElementById('msg-input');
     const text = input.value.trim();
     if (!text) return;
 
+    if (this.audioEngine.isTransmitting || this._arqReplyInFlight) {
+      showSnackbar('Transmitter busy — wait for the current wave to finish.');
+      return;
+    }
+
     const btn = document.getElementById('btn-send');
     btn.disabled = true;
+    let createdPending = null;
 
     try {
-      const pkt = encodePacket(text, this.senderId, 0, { repeatBody: this.exp.repeatBody });
+      const arqActive = this._isArqActive();
+      const seqId = arqActive ? this.arqTracker.nextSeqId() : null;
+      const pkt = encodePacket(text, this.senderId, 0, {
+        repeatBody: this.exp.repeatBody,
+        seqId
+      });
       this.visualizer.updatePipeline(buildPipelineInspect(pkt, this.profileId));
+
+      if (arqActive && this.pendingTx) {
+        this._cancelPendingArq('Superseded');
+      }
 
       input.value = '';
       input.dispatchEvent(new Event('input'));
 
-      const stats = estimateTxStats(pkt.utf8.length, this.profileId, this.exp.repeatBody);
-      this.chatUI.addMessage({
+      const stats = estimateTxStats(pkt.payloadBytes.length, this.profileId, this.exp.repeatBody);
+      let initialStatus = {};
+      if (arqActive) {
+        initialStatus = { statusText: 'Waiting ACK...', statusKind: 'pending' };
+      } else if (this.arqEnabled && !this.audioEngine.isListening) {
+        initialStatus = { statusText: 'Sent (Mic off — no ACK wait)', statusKind: 'pending' };
+      }
+
+      const msgEl = this.chatUI.addMessage({
         direction: 'outgoing',
         text,
         telemetry: {
           senderLabel: `You #${this.senderId}`,
           mrcPayloadUsed: pkt.repeatBody,
-          bps: stats.codedBps
+          bps: stats.codedBps,
+          ...initialStatus
         },
         onHearWave: this._makeHearWaveHandler(pkt, this.profileId)
       });
 
       if (this.exp.haptics) this.audioEngine.triggerHaptic('tx');
-      if (this.exp.chimes) {
+      // Defer/suppress chimes during active ARQ exchanges so they never collide with turnaround replies
+      if (this.exp.chimes && !arqActive) {
         await this.audioEngine.playChime('tx');
         await new Promise((r) => setTimeout(r, 175));
+      }
+
+      if (arqActive) {
+        this._appendDebug(
+          `ARQ TX seq=${seqId} [${this.profileId}${pkt.repeatBody ? '+2xMRC' : ''}]`
+        );
+      }
+
+      const pending = arqActive
+        ? {
+            seqId,
+            text,
+            msgEl,
+            profileId: this.profileId,
+            repeatBody: pkt.repeatBody,
+            retryCount: 0,
+            timeoutId: null,
+            txInFlight: true
+          }
+        : null;
+
+      if (pending) {
+        createdPending = pending;
+        this.pendingTx = pending;
       }
 
       await this.audioEngine.transmitSymbols(pkt.symbols, {
         profileId: this.profileId,
         gain: this.gain
       });
+
+      if (pending && this.pendingTx === pending) {
+        if (this._isArqActive()) {
+          pending.txInFlight = false;
+          this._scheduleArqTimeout(pending);
+        } else {
+          this.pendingTx = null;
+          this.chatUI.updateMessageStatus(msgEl, {
+            text: 'Sent (Mic off — no ACK wait)',
+            kind: 'pending'
+          });
+        }
+      }
     } catch (err) {
+      if (createdPending && this.pendingTx === createdPending) {
+        this._cancelPendingArq('Unconfirmed');
+      }
       showSnackbar(`Send failed: ${err.message}`, 3200);
     } finally {
       btn.disabled = false;
@@ -471,17 +903,28 @@ class SonicLinkApp {
   }
 
   async _runLoopbackTest() {
+    if (this.audioEngine.isTransmitting || this._arqReplyInFlight) {
+      showSnackbar('Transmitter busy — wait for the current wave to finish.');
+      return;
+    }
+
     const sampleMsg = 'SonicLink Ultrasonic Test!';
     const pkt = encodePacket(sampleMsg, this.senderId, 0, { repeatBody: this.exp.repeatBody });
     this.visualizer.updatePipeline(buildPipelineInspect(pkt, this.profileId));
 
     if (this.audioEngine.isListening) {
       showSnackbar(`Running live over-the-air test (${getProfile(this.profileId).label})...`);
+      const est = estimateTxStats(pkt.payloadBytes.length, this.profileId, this.exp.repeatBody);
+      this._loopbackSuppressNackUntil = performance.now() + est.totalMs + 1500;
       await this.audioEngine.transmitSymbols(pkt.symbols, {
         profileId: this.profileId,
         gain: this.gain,
         allowSelfReceive: true
       });
+      this._loopbackSuppressNackUntil = Math.max(
+        this._loopbackSuppressNackUntil,
+        performance.now() + 900
+      );
       return;
     }
 
@@ -521,12 +964,98 @@ class SonicLinkApp {
       ? 'LISTENING'
       : 'MIC OFF';
 
+    // Handle ARQ Control Packets (ACK / NACK / RSVD) — NEVER trigger recursive replies!
+    if (pkt.packetType === PKT_ACK) {
+      if (!pkt.valid) {
+        this._appendDebug(`ARQ RX ACK CORRUPT (ignored) snr=${pkt.snrDb}dB`);
+        return;
+      }
+      if (!pkt.isSim && doesControlMatchPending(pkt, this.pendingTx)) {
+        const pending = this.pendingTx;
+        if (pending.timeoutId) clearTimeout(pending.timeoutId);
+        this.pendingTx = null;
+        this.chatUI.updateMessageStatus(pending.msgEl, {
+          text: `✓✓ ACK · ${pkt.ackSnrDb} dB`,
+          kind: 'ok'
+        });
+        this._appendDebug(`ARQ RX ACK seq=${pkt.seqId} snr=${pkt.ackSnrDb}dB`);
+        if (this.exp.haptics) this.audioEngine.triggerHaptic('rx');
+        if (this.exp.chimes) {
+          setTimeout(() => {
+            if (!this.audioEngine.isTransmitting && !this.pendingTx && !this._arqReplyTimer && !this._arqReplyInFlight) {
+              this.audioEngine.playChime('rx');
+            }
+          }, 40);
+        }
+      } else {
+        this._appendDebug(`ARQ RX ACK seq=${pkt.seqId} (unmatched, ignored)`);
+      }
+      return;
+    }
+
+    if (pkt.packetType === PKT_NACK) {
+      if (!pkt.valid) {
+        this._appendDebug(`ARQ RX NACK CORRUPT (ignored) snr=${pkt.snrDb}dB`);
+        return;
+      }
+      if (!pkt.isSim && doesControlMatchPending(pkt, this.pendingTx)) {
+        this._appendDebug(
+          `ARQ RX NACK seq=${pkt.seqId} reason=${pkt.reasonLabel} snr=${pkt.nackSnrDb}dB`
+        );
+        this._handleArqRetry(pkt.reasonCode);
+      } else {
+        this._appendDebug(`ARQ RX NACK seq=${pkt.seqId} ${pkt.reasonLabel} (unmatched, ignored)`);
+      }
+      return;
+    }
+
+    if (pkt.packetType === PKT_RSVD) {
+      return;
+    }
+
+    // PKT_DATA handling
     if (!pkt.valid) {
       this._appendDebug(`CRC FAIL dblErr=${pkt.doubleErrors || 0} snr=${pkt.snrDb}dB`);
       this.chatUI.addSystemMessage(
         `Noisy packet rejected (CRC mismatch${pkt.doubleErrors ? `, ${pkt.doubleErrors} uncorrectable nibbles` : ''}).`
       );
+      if (!pkt.isSim && this._isArqActive()) {
+        if (this.pendingTx) {
+          this._appendDebug(`ARQ SUPPRESS NACK (CRC_FAIL) — awaiting ACK seq=${this.pendingTx.seqId}`);
+        } else if (maySendNackForError(pkt, false)) {
+          this._scheduleControlReply({
+            type: PKT_NACK,
+            seqId: pkt.hasArqSeq && pkt.seqId !== null ? pkt.seqId : 0,
+            reasonCode: pkt.reasonCode || NACK_REASON.CRC_FAIL,
+            snrDb: pkt.snrDb ?? 0,
+            replyProfileId: pkt.profileId || this.profileId
+          });
+        }
+      }
       return;
+    }
+
+    const shouldSendAck =
+      !pkt.isSim &&
+      this._isArqActive() &&
+      pkt.hasArqSeq &&
+      pkt.seqId !== null;
+
+    // Receiver deduplication: re-send ACK for duplicate (senderId, seqId) without duplicating bubble
+    if (!pkt.isSim && pkt.hasArqSeq && pkt.seqId !== null) {
+      if (this.arqTracker.hasSeen(pkt.senderId, pkt.seqId)) {
+        this._appendDebug(`ARQ RX DUP sender=#${pkt.senderId} seq=${pkt.seqId} -> re-send ACK`);
+        if (shouldSendAck) {
+          this._scheduleControlReply({
+            type: PKT_ACK,
+            seqId: pkt.seqId,
+            snrDb: pkt.snrDb ?? 0,
+            replyProfileId: pkt.profileId || this.profileId
+          });
+        }
+        return;
+      }
+      this.arqTracker.markSeen(pkt.senderId, pkt.seqId);
     }
 
     this.packetsOkCount++;
@@ -543,13 +1072,37 @@ class SonicLinkApp {
     }
 
     const detProfile = getProfile(pkt.profileId);
-    const rebuilt = encodePacket(pkt.text, pkt.senderId, pkt.flags, { repeatBody: pkt.mrcPayloadUsed });
-    this.visualizer.updatePipeline(buildPipelineInspect(rebuilt, pkt.profileId));
-    this._appendDebug(`RX OK "${pkt.text}" [${detProfile.channelCount}-Ch] ${pkt.codedBps}bps SNR=${pkt.snrDb}dB fixed=${pkt.correctedBits} sync=${pkt.syncMethod}`);
+    let rebuilt = null;
+    try {
+      rebuilt = encodePacket(pkt.text, pkt.senderId, pkt.flags, {
+        repeatBody: pkt.mrcPayloadUsed,
+        seqId: pkt.hasArqSeq ? pkt.seqId : null
+      });
+      this.visualizer.updatePipeline(buildPipelineInspect(rebuilt, pkt.profileId));
+    } catch (err) {
+      this._appendDebug(`PIPELINE REBUILD SKIP: ${err.message}`);
+    }
+    this._appendDebug(
+      `RX OK "${pkt.text}" [${detProfile.channelCount}-Ch] ${pkt.codedBps}bps SNR=${pkt.snrDb}dB fixed=${pkt.correctedBits} sync=${pkt.syncMethod}${pkt.hasArqSeq ? ` seq=${pkt.seqId}` : ''}`
+    );
 
     if (this.exp.haptics) this.audioEngine.triggerHaptic('rx');
-    if (this.exp.chimes && !pkt.isSim) {
-      setTimeout(() => this.audioEngine.playChime('rx'), 40);
+
+    if (shouldSendAck) {
+      // Defer RX chime until after ACK finishes so chime never collides with turnaround reply
+      this._scheduleControlReply({
+        type: PKT_ACK,
+        seqId: pkt.seqId,
+        snrDb: pkt.snrDb ?? 0,
+        replyProfileId: pkt.profileId || this.profileId,
+        afterChime: true
+      });
+    } else if (this.exp.chimes && !pkt.isSim) {
+      setTimeout(() => {
+        if (!this.audioEngine.isTransmitting && !this._arqReplyTimer && !this._arqReplyInFlight) {
+          this.audioEngine.playChime('rx');
+        }
+      }, 40);
     }
 
     this.chatUI.addMessage({
@@ -565,7 +1118,7 @@ class SonicLinkApp {
         bps: pkt.codedBps,
         snrDb: pkt.snrDb
       },
-      onHearWave: this._makeHearWaveHandler(rebuilt, pkt.profileId)
+      onHearWave: rebuilt ? this._makeHearWaveHandler(rebuilt, pkt.profileId) : null
     });
   }
 

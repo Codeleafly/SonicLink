@@ -43,6 +43,7 @@
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.15;
+  white-space: nowrap;
 }
 .brand-sub {
   font-size: 0.72rem;
@@ -152,6 +153,7 @@
 }
 .composer-input {
   flex: 1;
+  min-width: 0;
   border: none;
   background: transparent;
   resize: none;
@@ -446,6 +448,38 @@
   padding: 10px 0;
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
 }
+.setting-row > div {
+  flex: 1;
+  min-width: 0;
+}
 .setting-row:last-child {
   border-bottom: none;
+}
+.setting-row.is-inactive {
+  opacity: 0.62;
+}
+.arq-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--md-shape-full);
+  font-size: 0.66rem;
+  font-weight: 700;
+  vertical-align: middle;
+  background-color: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.arq-status-pill.active {
+  background-color: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
+.arq-status-pill.paused {
+  background-color: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+}
+.m3-switch input:disabled + .m3-switch-track {
+  opacity: 0.55;
+  cursor: not-allowed;
 }

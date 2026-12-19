@@ -36,6 +36,14 @@ export function initModalCloseHandlers() {
       }
     });
   });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.querySelectorAll('.modal-backdrop.open').forEach((backdrop) => {
+        backdrop.classList.remove('open');
+      });
+    }
+  });
 }
 
 export async function shareCurrentLink() {
