@@ -19,12 +19,13 @@ Instructions and non-obvious constraints for AI coding agents working on **Sonic
 - **`js/dsp/`** — Pure JS DSP with zero DOM or Web Audio references (must run directly in Node.js):
   - `config.js`: Profiles `standard` (`4-Ch`, `14.6–16.5 kHz`), `longrange` (`2-Ch`, `14.6–15.4 kHz`, `50 ms` core, default `2× MRC`), `turbo8` (`8-Ch`, `14.2–16.7 kHz`). Gray-coded (`DIBIT_TO_TONE` / `TONE_TO_DIBIT`).
   - `fft.js`: Radix-2 FFT/IFFT, Goertzel power detector, and `matchChirpsMulti()` (single shared forward FFT across all chirp templates).
+  - `link-quality.js`: Pure-JS link quality scorer & adaptive profile advisor (`evaluateLinkQuality`).
   - `modulator.js`: Schroeder low-PAPR phases + **pure linear per-symbol peak normalization**. Never add `tanh` or non-linear clipping — it causes intermodulation distortion (IMD) buzzing on small phone speakers and fake tones inside adjacent channels.
-  - `demodulator.js`: 2-stage `4 kHz` high-pass filter, shared `16384`-pt FFT Smart Auto-Detect (`autoDetect: true` default), Goertzel fallback, asymmetric quiet-baseline noise floor (prevents chirp spikes), and mid-packet weak-symbol watchdog. Always derive timing dynamically from `sampleRate` (never hardcode `48000` Hz; support both `48000` and `44100` Hz).
+  - `demodulator.js`: 2-stage `4 kHz` high-pass filter, shared `16384`-pt FFT Smart Auto-Detect (`autoDetect: true` default), Goertzel fallback, `±24 Hz` carrier frequency-offset estimation/auto-compensation (`freqOffsetHz`, reset to `0` on `IDLE`), asymmetric quiet-baseline noise floor (prevents chirp spikes), and mid-packet weak-symbol watchdog. Always derive timing dynamically from `sampleRate` (never hardcode `48000` Hz; support both `48000` and `44100` Hz).
 - **`js/audio/`** — Web Audio capture/playback:
   - `engine.js`: Must request `echoCancellation: false`, `noiseSuppression: false`, `autoGainControl: false`. Uses `AudioWorklet` (`worklet-processor.js`) with `ScriptProcessorNode` fallback and Half-Duplex Echo Guard.
   - UI chimes and Bat-Detector replay (`shiftUltrasonicToAudible`) must play **outside** ultrasonic packet windows and suppress RX briefly so they never self-trigger.
-- **`js/ui/` & `css/`** — Mobile-first Material Design 3 from scratch (`tokens.css` dynamic `--md-seed-h` palette). `visualizer.js` renders dynamic `2/4/8`-channel CSI bars from `getProfile(profileId)`.
+- **`js/ui/` & `css/`** — Mobile-first Material Design 3 from scratch (`tokens.css` dynamic `--md-seed-h` palette). `visualizer.js` renders FFT spectrum, zero-GC-churn scrolling waterfall spectrogram (`#canvas-waterfall`), oscilloscope, and dynamic `2/4/8`-channel CSI bars from `getProfile(profileId)`.
 
 ## Critical Gotchas
 - **Service Worker cache (`sw.js`):** Whenever you add, remove, or rename a JS/CSS/HTML asset, update `CORE_ASSETS` in `sw.js` (missing files break `cache.addAll`). Whenever you change runtime behavior, bump `CACHE_NAME` (e.g. `soniclink-cache-r6` → `r7`) so installed/offline phones refresh.

@@ -84,6 +84,15 @@ export class ChatFeedUI {
       meta.appendChild(snrBadge);
     }
 
+    if (Number.isFinite(telemetry.freqOffsetHz) && Math.abs(telemetry.freqOffsetHz) >= 4) {
+      const dfVal = Math.round(telemetry.freqOffsetHz);
+      const dfBadge = document.createElement('span');
+      dfBadge.className = 'telemetry-badge';
+      dfBadge.title = 'Auto-compensated carrier frequency / Doppler offset';
+      dfBadge.textContent = `Δf ${dfVal > 0 ? '+' : ''}${dfVal}Hz`;
+      meta.appendChild(dfBadge);
+    }
+
     if (telemetry.statusText) {
       const statusBadge = document.createElement('span');
       statusBadge.className = `telemetry-badge arq-status-badge ${telemetry.statusKind || ''}`.trim();

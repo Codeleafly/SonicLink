@@ -194,6 +194,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   margin-bottom: 8px;
   font-size: 0.82rem;
   font-weight: 600;
@@ -204,6 +206,134 @@
   display: block;
   border-radius: var(--md-shape-sm);
   background-color: var(--md-sys-color-surface-container-low);
+}
+.waterfall-canvas {
+  height: 132px;
+  background-color: #050a16;
+}
+
+/* Smart Link Advisor Card */
+.advisor-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.advisor-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--md-shape-full);
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-family: var(--md-font-mono);
+}
+.advisor-pill.excellent,
+.advisor-pill.good {
+  background-color: var(--md-sys-color-success-container);
+  color: var(--md-sys-color-on-success-container);
+}
+.advisor-pill.fair {
+  background-color: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+}
+.advisor-pill.poor {
+  background-color: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+.advisor-pill.neutral {
+  background-color: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.advisor-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.advisor-score-box {
+  min-width: 66px;
+  padding: 8px 6px;
+  border-radius: var(--md-shape-md);
+  background-color: var(--md-sys-color-surface-container);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  flex-shrink: 0;
+}
+.advisor-score {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--md-sys-color-primary);
+}
+.advisor-score-lbl {
+  font-size: 0.64rem;
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-font-mono);
+}
+.advisor-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.advisor-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.advisor-reason {
+  font-size: 0.76rem;
+  line-height: 1.38;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.advisor-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.advisor-btn {
+  min-height: 32px;
+  padding: 0 14px;
+  font-size: 0.76rem;
+}
+
+/* Session Stats & Export Card */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.stat-mini {
+  background-color: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stat-mini-val {
+  font-size: 0.94rem;
+  font-weight: 700;
+  font-family: var(--md-font-mono);
+}
+.stats-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stats-btn {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.76rem;
+  flex: 1 1 auto;
+}
+
+@media (min-width: 900px) {
+  .stats-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 
 .metrics-grid {
