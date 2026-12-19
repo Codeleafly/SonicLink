@@ -227,22 +227,24 @@
   font-family: var(--md-font-mono);
 }
 
-/* Live 4-Channel CSI Bars */
+/* Live N-Channel CSI Bars (2, 4, or 8 columns) */
 .csi-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(var(--csi-cols, 4), 1fr);
+  gap: 6px;
   align-items: end;
 }
 .csi-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  min-width: 0;
 }
 .csi-val {
-  font-size: 0.7rem;
+  font-size: 0.62rem;
   color: var(--md-sys-color-on-surface-variant);
+  white-space: nowrap;
 }
 .csi-bar-wrap {
   width: 100%;
@@ -252,18 +254,48 @@
   display: flex;
   align-items: flex-end;
   overflow: hidden;
-  padding: 3px;
+  padding: 2px;
 }
 .csi-bar-fill {
   width: 100%;
   height: 8%;
-  border-radius: 6px;
+  border-radius: 5px;
   background: linear-gradient(180deg, var(--md-sys-color-primary), var(--md-sys-color-tertiary));
   transition: height 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 .csi-lbl {
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 600;
+}
+
+/* Experimental Settings Card & Hear Wave Button */
+.exp-section {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--md-shape-lg);
+  background-color: var(--md-sys-color-surface-container-low);
+  border: 1px dashed var(--md-sys-color-primary);
+}
+.exp-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--md-sys-color-primary);
+  margin-bottom: 10px;
+}
+.hear-wave-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+  font-size: 0.68rem;
+  font-weight: 600;
+  transition: transform var(--md-motion-fast), filter var(--md-motion-fast);
+}
+.hear-wave-btn:active {
+  transform: scale(0.95);
 }
 
 .pipeline-box {

@@ -61,8 +61,8 @@
         <span class="status-dot" id="dot-mic"></span>
         <span id="label-mic">Start Mic Receiver</span>
       </button>
-      <button id="chip-band" class="chip selected" type="button" title="Switch acoustic frequency band">
-        <span id="label-band">Musical (1.8–4.5 kHz)</span>
+      <button id="chip-profile" class="chip selected" type="button" title="Cycle ultrasonic profile (4-Ch, 2-Ch Long-Range, 8-Ch Turbo)">
+        <span id="label-profile">Silent 4-Ch (Balanced)</span>
       </button>
       <button id="chip-self-test" class="chip" type="button" title="Run acoustic or digital loopback self-test">
         Loopback Test
@@ -110,7 +110,7 @@
             </button>
           </div>
           <div class="composer-subrow">
-            <span id="tx-estimate">Ready · Gray 4×4-FSK + Interleaver + Chase-2</span>
+            <span id="tx-estimate">Ready · Ultrasonic Gray 4-Ch + Chirp MF + Chase-2</span>
             <span id="char-count" class="mono">0/140</span>
           </div>
         </div>
@@ -122,7 +122,7 @@
           <div class="canvas-card">
             <div class="canvas-header">
               <span>Frequency Spectrum (FFT) &amp; Carrier Channels</span>
-              <span id="lab-band-tag" class="mono" style="color:var(--md-sys-color-primary);">1.8–4.5 kHz</span>
+              <span id="lab-band-tag" class="mono" style="color:var(--md-sys-color-primary);">14.6–16.5 kHz · 4-Ch</span>
             </div>
             <canvas id="canvas-spectrum" class="lab-canvas"></canvas>
           </div>
@@ -159,31 +159,18 @@
 
           <div class="canvas-card">
             <div class="canvas-header">
-              <span>Channel State Information (4 Sub-Carrier SNR)</span>
-              <span class="mono" style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Live CSI</span>
+              <span>Channel State Information (Sub-Carrier SNR)</span>
+              <span id="csi-count-tag" class="mono" style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">4-Ch Live CSI</span>
             </div>
-            <div class="csi-grid" id="csi-grid">
-              <div class="csi-col">
-                <span class="csi-val mono" id="csi-val-0">--</span>
-                <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-0"></div></div>
-                <span class="csi-lbl mono">Ch1</span>
-              </div>
-              <div class="csi-col">
-                <span class="csi-val mono" id="csi-val-1">--</span>
-                <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-1"></div></div>
-                <span class="csi-lbl mono">Ch2</span>
-              </div>
-              <div class="csi-col">
-                <span class="csi-val mono" id="csi-val-2">--</span>
-                <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-2"></div></div>
-                <span class="csi-lbl mono">Ch3</span>
-              </div>
-              <div class="csi-col">
-                <span class="csi-val mono" id="csi-val-3">--</span>
-                <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-3"></div></div>
-                <span class="csi-lbl mono">Ch4</span>
-              </div>
+            <div class="csi-grid" id="csi-grid" style="--csi-cols:4;"></div>
+          </div>
+
+          <div id="debug-log-card" class="canvas-card" style="display:none;">
+            <div class="canvas-header">
+              <span>Scientific Debug Log (Experimental)</span>
+              <button id="btn-clear-debug" class="chip" style="height:24px;font-size:0.7rem;" type="button">Clear</button>
             </div>
+            <pre id="debug-log-output" class="mono" style="margin:0;font-size:0.7rem;line-height:1.45;max-height:110px;overflow-y:auto;white-space:pre-wrap;color:var(--md-sys-color-on-surface-variant);">Waiting for ultrasonic packets...</pre>
           </div>
 
           <div class="pipeline-box">
@@ -239,11 +226,11 @@
           <div class="m3-card">
             <h3 style="font-size:0.95rem;margin-bottom:8px;"><span class="guide-step-num">3</span>Scientific Research Methods Inside v0.0.1</h3>
             <ul style="margin:6px 0 0 18px;padding:0;font-size:0.84rem;line-height:1.55;color:var(--md-sys-color-on-surface-variant);">
-              <li><strong>Schroeder Low-PAPR Synthesis:</strong> Optimizes tone phase offsets to maximize speaker energy without harsh distortion.</li>
-              <li><strong>Gray-Coded 4×4-FSK + Interleaving:</strong> Adjacent frequency errors flip only 1 bit, and a Time-Frequency Interleaver spreads burst noise across symbols.</li>
-              <li><strong>MRC Diversity Header:</strong> Combines two frequency-rotated header copies using Maximal-Ratio Combining.</li>
-              <li><strong>Chase-2 Soft Hamming(8,4) + CRC-8:</strong> Uses analog Goertzel confidence (LLRs) to rescue 2-bit erasures automatically.</li>
-              <li><strong>Goertzel + Radix-2 FFT + CSI:</strong> Pure-JS DSP tracking per-channel frequency response in real time.</li>
+              <li><strong>Pure Ultrasonic Band (14.2–16.7 kHz):</strong> Above everyday speech, fan noise, and room echo — achieving high reliability without ear irritation.</li>
+              <li><strong>FFT Chirp Matched Filter:</strong> Uses radar/sonar pulse compression to lock onto weak signals from farther away.</li>
+              <li><strong>Experimental 2-Ch Long-Range:</strong> Concentrates speaker power into 2 channels with 50 ms integration and 2× MRC payload combining (+9 dB margin!).</li>
+              <li><strong>Experimental 8-Ch Turbo:</strong> Packs 16 coded bits per symbol across 8 orthogonal channels for 2× close-range throughput.</li>
+              <li><strong>Bat-Detector Replay:</strong> Heterodyne frequency shifting translates ultrasonic waves down to ~1–3 kHz so parents can hear them!</li>
             </ul>
           </div>
 
@@ -305,17 +292,6 @@
 
       <div class="setting-row">
         <div>
-          <div style="font-weight:600;font-size:0.9rem;">Acoustic Band</div>
-          <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Musical (reliable) vs Near-Silent</div>
-        </div>
-        <div class="segmented-group">
-          <button class="segmented-btn active" data-band-choice="musical" type="button">Musical</button>
-          <button class="segmented-btn" data-band-choice="silent" type="button">Silent</button>
-        </div>
-      </div>
-
-      <div class="setting-row">
-        <div>
           <div style="font-weight:600;font-size:0.9rem;">Half-Duplex Echo Guard</div>
           <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Ignore own speaker while transmitting</div>
         </div>
@@ -331,6 +307,89 @@
           <div style="font-size:0.76rem;color:var(--md-sys-color-on-surface-variant);">Reset adaptive room noise baseline</div>
         </div>
         <button id="btn-calibrate" class="btn btn-tonal" style="min-height:34px;padding:0 14px;font-size:0.8rem;" type="button">Calibrate</button>
+      </div>
+
+      <!-- Experimental Features Section -->
+      <div class="exp-section">
+        <div class="exp-title">🧪 Experimental Features</div>
+
+        <div style="margin-bottom:10px;">
+          <div style="font-weight:600;font-size:0.84rem;margin-bottom:6px;">Ultrasonic Transmission Profile</div>
+          <div class="segmented-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
+            <button class="segmented-btn active" data-profile-choice="standard" type="button">4-Ch Fast</button>
+            <button class="segmented-btn" data-profile-choice="longrange" type="button">2-Ch Range</button>
+            <button class="segmented-btn" data-profile-choice="turbo8" type="button">8-Ch Turbo</button>
+          </div>
+          <div id="profile-desc" style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);margin-top:4px;">
+            Balanced 4-channel ultrasonic link (14.6–16.5 kHz, 222 coded bps).
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div style="font-weight:600;font-size:0.84rem;">Chirp Matched-Filter Sync</div>
+            <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">FFT Sonar pulse compression for weak/far lock</div>
+          </div>
+          <label class="m3-switch">
+            <input id="exp-matched-filter" type="checkbox" checked />
+            <span class="m3-switch-track"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div style="font-weight:600;font-size:0.84rem;">Payload 2× MRC Repetition</div>
+            <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Sends body twice (+3 dB soft combining gain)</div>
+          </div>
+          <label class="m3-switch">
+            <input id="exp-repeat-body" type="checkbox" />
+            <span class="m3-switch-track"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div style="font-weight:600;font-size:0.84rem;">Audible UI Chimes</div>
+            <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Soft send/receive tones outside data packets</div>
+          </div>
+          <label class="m3-switch">
+            <input id="exp-chimes" type="checkbox" checked />
+            <span class="m3-switch-track"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div style="font-weight:600;font-size:0.84rem;">Haptic Vibration Feedback</div>
+            <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Feel a gentle pulse when data arrives</div>
+          </div>
+          <label class="m3-switch">
+            <input id="exp-haptics" type="checkbox" checked />
+            <span class="m3-switch-track"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div style="font-weight:600;font-size:0.84rem;">Bat-Detector "Hear Wave" Replay</div>
+            <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Play pitch-shifted ultrasonic sound on bubbles</div>
+          </div>
+          <label class="m3-switch">
+            <input id="exp-bat-replay" type="checkbox" checked />
+            <span class="m3-switch-track"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div style="font-weight:600;font-size:0.84rem;">Scientific Debug Log</div>
+            <div style="font-size:0.72rem;color:var(--md-sys-color-on-surface-variant);">Show sync correlation &amp; SNR log in Wave Lab</div>
+          </div>
+          <label class="m3-switch">
+            <input id="exp-debug-log" type="checkbox" />
+            <span class="m3-switch-track"></span>
+          </label>
+        </div>
       </div>
 
       <div style="padding-top:12px;">

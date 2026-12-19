@@ -1,5 +1,5 @@
 /**
- * Chat Feed Renderer with Telemetry Badges (CRC, Auto-Fixed Bits, SNR, Throughput).
+ * Chat Feed Renderer with Telemetry Badges & Bat-Detector "Hear Wave" Replay Button.
  */
 export class ChatFeedUI {
   constructor(feedEl) {
@@ -19,7 +19,7 @@ export class ChatFeedUI {
     this._scrollToBottom();
   }
 
-  addMessage({ direction, text, time, telemetry = {} }) {
+  addMessage({ direction, text, time, telemetry = {}, onHearWave = null }) {
     const row = document.createElement('div');
     row.className = `msg-row ${direction}`;
 
@@ -56,10 +56,17 @@ export class ChatFeedUI {
       meta.appendChild(fixBadge);
     }
 
-    if (telemetry.mrcHeaderUsed) {
+    if (telemetry.syncMethod) {
+      const syncBadge = document.createElement('span');
+      syncBadge.className = 'telemetry-badge';
+      syncBadge.textContent = telemetry.syncMethod;
+      meta.appendChild(syncBadge);
+    }
+
+    if (telemetry.mrcPayloadUsed) {
       const mrcBadge = document.createElement('span');
-      mrcBadge.className = 'telemetry-badge';
-      mrcBadge.textContent = 'MRC';
+      mrcBadge.className = 'telemetry-badge ok';
+      mrcBadge.textContent = '2x MRC';
       meta.appendChild(mrcBadge);
     }
 
@@ -75,6 +82,16 @@ export class ChatFeedUI {
       snrBadge.className = 'telemetry-badge';
       snrBadge.textContent = `${telemetry.snrDb} dB`;
       meta.appendChild(snrBadge);
+    }
+
+    if (typeof onHearWave === 'function') {
+      const hearBtn = document.createElement('button');
+      hearBtn.type = 'button';
+      hearBtn.className = 'hear-wave-btn';
+      hearBtn.textContent = '▶ Hear Wave';
+      hearBtn.title = 'Play pitch-shifted audible version of this ultrasonic wave';
+      hearBtn.addEventListener('click', onHearWave);
+      meta.appendChild(hearBtn);
     }
 
     row.appendChild(bubble);

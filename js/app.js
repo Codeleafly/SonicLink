@@ -1,6 +1,6 @@
 import { encodePacket, buildPipelineInspect } from './protocol/packet.js';
-import { getBand, estimateTxStats } from './dsp/config.js';
-import { modulatePacket } from './dsp/modulator.js';
+import { getProfile, estimateTxStats } from './dsp/config.js';
+import { modulatePacket, shiftUltrasonicToAudible } from './dsp/modulator.js';
 import { AcousticDemodulator } from './dsp/demodulator.js';
 import { AcousticAudioEngine } from './audio/engine.js';
 import { ThemeManager } from './ui/theme.js';
@@ -8,30 +8,49 @@ import { WaveLabVisualizer } from './ui/visualizer.js';
 import { ChatFeedUI } from './ui/chat.js';
 import { showSnackbar, openModal, initModalCloseHandlers, shareCurrentLink } from './ui/modals.js';
 
+const PROFILE_ORDER = ['standard', 'longrange', 'turbo8'];
+const PROFILE_DESCS = {
+  standard: 'Balanced 4-channel ultrasonic link (14.6–16.5 kHz, 222 coded bps).',
+  longrange: '2 channels + 50 ms integration + 2× MRC payload (+9 dB range margin!).',
+  turbo8: '8 parallel channels in 14.2–16.7 kHz for 2× close-range speed (444 coded bps).'
+};
+
 /**
- * SonicLink v0.1 Application Coordinator.
+ * SonicLink v0.0.1 Application Coordinator (Pure Ultrasonic + Experimental Lab).
  */
 class SonicLinkApp {
   constructor() {
-    this.bandId = localStorage.getItem('soniclink-band') || 'musical';
+    this.profileId = localStorage.getItem('soniclink-profile') || 'standard';
     this.gain = Number(localStorage.getItem('soniclink-gain-v2') || 0.62);
     this.senderId = Number(localStorage.getItem('soniclink-sender-id') || Math.floor(Math.random() * 14) + 1);
     localStorage.setItem('soniclink-sender-id', String(this.senderId));
 
+    // Experimental Feature Flags
+    this.exp = {
+      matchedFilter: this._readBool('soniclink-exp-mf', true),
+      repeatBody: this._readBool('soniclink-exp-repeat', getProfile(this.profileId).defaultRepeatPayload),
+      chimes: this._readBool('soniclink-exp-chimes', true),
+      haptics: this._readBool('soniclink-exp-haptics', true),
+      batReplay: this._readBool('soniclink-exp-bat', true),
+      debugLog: this._readBool('soniclink-exp-debug', false)
+    };
+
     this.packetsOkCount = 0;
     this.totalFixedBits = 0;
     this._lastLevelUiTime = 0;
+    this.debugLines = [];
 
     this.themeManager = new ThemeManager();
     this.chatUI = new ChatFeedUI(document.getElementById('chat-feed'));
     this.visualizer = new WaveLabVisualizer({
       spectrumCanvas: document.getElementById('canvas-spectrum'),
       waveCanvas: document.getElementById('canvas-wave'),
-      bandId: this.bandId
+      profileId: this.profileId
     });
 
     this.demodulator = new AcousticDemodulator({
-      bandId: this.bandId,
+      profileId: this.profileId,
+      useMatchedFilter: this.exp.matchedFilter,
       onInputLevel: (dbfs) => {
         const now = performance.now();
         if (now - this._lastLevelUiTime < 140) return;
@@ -45,8 +64,9 @@ class SonicLinkApp {
           : 'var(--md-sys-color-primary)';
       },
       onCsiUpdate: (csi) => this.visualizer.updateCsi(csi),
-      onSync: () => {
-        document.getElementById('lab-rx-state').textContent = 'SYNC LOCKED';
+      onDebug: (msg) => this._appendDebug(msg),
+      onSync: ({ method }) => {
+        document.getElementById('lab-rx-state').textContent = `LOCKED (${method})`;
       },
       onProgress: ({ receivedSymbols, totalSymbols, snrDb }) => {
         document.getElementById('lab-rx-state').textContent = `DECODING ${receivedSymbols}/${totalSymbols}`;
@@ -54,7 +74,7 @@ class SonicLinkApp {
       },
       onError: (reason) => {
         document.getElementById('lab-rx-state').textContent = 'LISTENING';
-        showSnackbar(reason, 2000);
+        showSnackbar(reason, 2200);
       },
       onPacket: (pkt) => this._handleDecodedPacket(pkt)
     });
@@ -69,7 +89,6 @@ class SonicLinkApp {
         if (active) {
           dot.classList.add('tx');
           document.getElementById('lab-rx-state').textContent = 'TRANSMITTING';
-          // Feed generated waveform preview when mic is off so Wave Lab animates during TX
           if (!this.audioEngine.isListening && modulated?.samples) {
             this._previewTxInVisualizer(modulated.samples);
           }
@@ -90,12 +109,34 @@ class SonicLinkApp {
     this._bindEvents();
     this._initNavigation();
     this._initOfflineAndNetworkStatus();
-    this._updateBandUI();
+    this._updateProfileUI();
+    this._updateDebugVisibility();
     this.visualizer.start();
 
     this.chatUI.addSystemMessage(
-      'Welcome to SonicLink v0.0.1! Tap "Start Mic Receiver" to listen, or type a message below to transmit via sound waves.'
+      'Welcome to SonicLink v0.0.1! Pure ultrasonic link (14.2–16.7 kHz). Tap "Start Mic Receiver" or explore 2-Ch Long-Range & 8-Ch Turbo in Settings → Experimental Features.'
     );
+  }
+
+  _readBool(key, fallback) {
+    const raw = localStorage.getItem(key);
+    return raw === null ? fallback : raw === 'true';
+  }
+
+  _appendDebug(line) {
+    const ts = new Date().toLocaleTimeString([], { hour12: false });
+    this.debugLines.push(`[${ts}] ${line}`);
+    if (this.debugLines.length > 30) this.debugLines.shift();
+    const out = document.getElementById('debug-log-output');
+    if (out) {
+      out.textContent = this.debugLines.join('\n');
+      out.scrollTop = out.scrollHeight;
+    }
+  }
+
+  _updateDebugVisibility() {
+    const card = document.getElementById('debug-log-card');
+    if (card) card.style.display = this.exp.debugLog ? 'block' : 'none';
   }
 
   _bindEvents() {
@@ -112,10 +153,10 @@ class SonicLinkApp {
       const bytes = new TextEncoder().encode(text).length;
       charCount.textContent = `${text.length}/140`;
       if (bytes > 0) {
-        const est = estimateTxStats(bytes);
-        txEstimate.textContent = `~${(est.totalMs / 1000).toFixed(2)}s · ${est.codedBps} coded bps · ${est.symbolCount} symbols`;
+        const est = estimateTxStats(bytes, this.profileId, this.exp.repeatBody);
+        txEstimate.textContent = `~${(est.totalMs / 1000).toFixed(2)}s · ${est.codedBps} bps · ${est.symbolCount} sym${est.repeatPayload ? ' · 2x MRC' : ''}`;
       } else {
-        txEstimate.textContent = 'Ready · Gray 4×4-FSK + Interleaver + Chase-2';
+        txEstimate.textContent = `Ready · Ultrasonic ${getProfile(this.profileId).label}`;
       }
     });
 
@@ -137,8 +178,9 @@ class SonicLinkApp {
     });
 
     document.getElementById('chip-mic').addEventListener('click', () => this._toggleMic());
-    document.getElementById('chip-band').addEventListener('click', () => {
-      this._setBand(this.bandId === 'musical' ? 'silent' : 'musical');
+    document.getElementById('chip-profile').addEventListener('click', () => {
+      const idx = (PROFILE_ORDER.indexOf(this.profileId) + 1) % PROFILE_ORDER.length;
+      this._setProfile(PROFILE_ORDER[idx]);
     });
     document.getElementById('chip-self-test').addEventListener('click', () => this._runLoopbackTest());
 
@@ -152,17 +194,16 @@ class SonicLinkApp {
 
     document.getElementById('btn-settings').addEventListener('click', () => openModal('modal-settings'));
 
+    document.getElementById('btn-clear-debug')?.addEventListener('click', () => {
+      this.debugLines = [];
+      document.getElementById('debug-log-output').textContent = 'Log cleared.';
+    });
+
     const gainSlider = document.getElementById('setting-gain');
     gainSlider.value = String(Math.round(this.gain * 100));
     gainSlider.addEventListener('input', () => {
       this.gain = Number(gainSlider.value) / 100;
       localStorage.setItem('soniclink-gain-v2', String(this.gain));
-    });
-
-    document.querySelectorAll('[data-band-choice]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this._setBand(btn.getAttribute('data-band-choice'));
-      });
     });
 
     const echoGuardToggle = document.getElementById('setting-echo-guard');
@@ -175,16 +216,46 @@ class SonicLinkApp {
       showSnackbar('Room noise floor recalibrated!');
     });
 
+    // Experimental Feature Controls
+    document.querySelectorAll('[data-profile-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._setProfile(btn.getAttribute('data-profile-choice'));
+      });
+    });
+
+    this._wireExpToggle('exp-matched-filter', 'soniclink-exp-mf', 'matchedFilter', (on) => {
+      this.demodulator.setMatchedFilter(on);
+      showSnackbar(`Chirp Matched-Filter Sync: ${on ? 'ON' : 'OFF (Goertzel)'}`);
+    });
+    this._wireExpToggle('exp-repeat-body', 'soniclink-exp-repeat', 'repeatBody', (on) => {
+      showSnackbar(`Payload 2× MRC Repetition: ${on ? 'ON (+3 dB)' : 'OFF'}`);
+    });
+    this._wireExpToggle('exp-chimes', 'soniclink-exp-chimes', 'chimes');
+    this._wireExpToggle('exp-haptics', 'soniclink-exp-haptics', 'haptics');
+    this._wireExpToggle('exp-bat-replay', 'soniclink-exp-bat', 'batReplay');
+    this._wireExpToggle('exp-debug-log', 'soniclink-exp-debug', 'debugLog', () => {
+      this._updateDebugVisibility();
+    });
+
     document.querySelectorAll('#seed-swatches .swatch-btn').forEach((btn) => {
       const hue = Number(btn.getAttribute('data-hue'));
-      if (hue === this.themeManager.hue) btn.classList.add('active');
-      else btn.classList.remove('active');
-
+      btn.classList.toggle('active', hue === this.themeManager.hue);
       btn.addEventListener('click', () => {
         document.querySelectorAll('#seed-swatches .swatch-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         this.themeManager.setHue(hue);
       });
+    });
+  }
+
+  _wireExpToggle(elId, storageKey, propName, onChange) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.checked = this.exp[propName];
+    el.addEventListener('change', () => {
+      this.exp[propName] = el.checked;
+      localStorage.setItem(storageKey, String(el.checked));
+      if (onChange) onChange(el.checked);
     });
   }
 
@@ -252,7 +323,7 @@ class SonicLinkApp {
       } else {
         const sr = await this.audioEngine.startListening();
         this.demodulator.reset();
-        showSnackbar(`Listening at ${sr} Hz (${getBand(this.bandId).shortTag})`);
+        showSnackbar(`Listening at ${sr} Hz (${getProfile(this.profileId).shortTag})`);
       }
     } catch (err) {
       showSnackbar(`Mic error: ${err.message}`, 3600);
@@ -271,22 +342,44 @@ class SonicLinkApp {
     rxState.textContent = listening ? 'LISTENING' : 'MIC OFF';
   }
 
-  _setBand(bandId) {
-    this.bandId = bandId;
-    localStorage.setItem('soniclink-band', bandId);
-    this.demodulator.setBand(bandId);
-    this.visualizer.setBand(bandId);
-    this._updateBandUI();
-    showSnackbar(`Acoustic band: ${getBand(bandId).label}`);
+  _setProfile(profileId) {
+    this.profileId = profileId;
+    const profile = getProfile(profileId);
+    localStorage.setItem('soniclink-profile', profileId);
+
+    // Sync default payload repetition when switching to/from Long-Range
+    this.exp.repeatBody = profile.defaultRepeatPayload;
+    localStorage.setItem('soniclink-exp-repeat', String(this.exp.repeatBody));
+    const repEl = document.getElementById('exp-repeat-body');
+    if (repEl) repEl.checked = this.exp.repeatBody;
+
+    this.demodulator.setProfile(profileId);
+    this.visualizer.setProfile(profileId);
+    this._updateProfileUI();
+    showSnackbar(`Profile: ${profile.label}`);
   }
 
-  _updateBandUI() {
-    const band = getBand(this.bandId);
-    document.getElementById('label-band').textContent = band.label;
-    document.getElementById('lab-band-tag').textContent = band.shortTag;
-    document.querySelectorAll('[data-band-choice]').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-band-choice') === this.bandId);
+  _updateProfileUI() {
+    const profile = getProfile(this.profileId);
+    document.getElementById('label-profile').textContent = profile.label;
+    document.getElementById('lab-band-tag').textContent = profile.shortTag;
+    const descEl = document.getElementById('profile-desc');
+    if (descEl) descEl.textContent = PROFILE_DESCS[this.profileId] || '';
+
+    document.querySelectorAll('[data-profile-choice]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-profile-choice') === this.profileId);
     });
+  }
+
+  _makeHearWaveHandler(pkt, profileId) {
+    if (!this.exp.batReplay) return null;
+    return async () => {
+      const sr = this.audioEngine.getSampleRate();
+      const mod = modulatePacket(pkt.symbols, { sampleRate: sr, profileId, gain: 0.55 });
+      const audible = shiftUltrasonicToAudible(mod.samples, sr, profileId);
+      showSnackbar('Playing Bat-Detector pitch-shifted wave (1–3 kHz)...', 1800);
+      await this.audioEngine.playAudibleSamples(audible, sr);
+    };
   }
 
   async _sendCurrentMessage() {
@@ -298,24 +391,32 @@ class SonicLinkApp {
     btn.disabled = true;
 
     try {
-      const pkt = encodePacket(text, this.senderId, 0);
-      this.visualizer.updatePipeline(buildPipelineInspect(pkt, this.bandId));
+      const pkt = encodePacket(text, this.senderId, 0, { repeatBody: this.exp.repeatBody });
+      this.visualizer.updatePipeline(buildPipelineInspect(pkt, this.profileId));
 
       input.value = '';
       input.dispatchEvent(new Event('input'));
 
-      const stats = estimateTxStats(pkt.utf8.length);
+      const stats = estimateTxStats(pkt.utf8.length, this.profileId, this.exp.repeatBody);
       this.chatUI.addMessage({
         direction: 'outgoing',
         text,
         telemetry: {
           senderLabel: `You #${this.senderId}`,
+          mrcPayloadUsed: pkt.repeatBody,
           bps: stats.codedBps
-        }
+        },
+        onHearWave: this._makeHearWaveHandler(pkt, this.profileId)
       });
 
+      if (this.exp.haptics) this.audioEngine.triggerHaptic('tx');
+      if (this.exp.chimes) {
+        await this.audioEngine.playChime('tx');
+        await new Promise((r) => setTimeout(r, 175));
+      }
+
       await this.audioEngine.transmitSymbols(pkt.symbols, {
-        bandId: this.bandId,
+        profileId: this.profileId,
         gain: this.gain
       });
     } catch (err) {
@@ -326,36 +427,36 @@ class SonicLinkApp {
   }
 
   async _runLoopbackTest() {
-    const sampleMsg = 'SonicLink Wave Test!';
-    const pkt = encodePacket(sampleMsg, this.senderId, 1);
-    this.visualizer.updatePipeline(buildPipelineInspect(pkt, this.bandId));
+    const sampleMsg = 'SonicLink Ultrasonic Test!';
+    const pkt = encodePacket(sampleMsg, this.senderId, 0, { repeatBody: this.exp.repeatBody });
+    this.visualizer.updatePipeline(buildPipelineInspect(pkt, this.profileId));
 
     if (this.audioEngine.isListening) {
-      showSnackbar('Running over-the-air acoustic loopback...');
+      showSnackbar(`Running live over-the-air test (${getProfile(this.profileId).label})...`);
       await this.audioEngine.transmitSymbols(pkt.symbols, {
-        bandId: this.bandId,
+        profileId: this.profileId,
         gain: this.gain,
         allowSelfReceive: true
       });
       return;
     }
 
-    // Digital channel simulator fallback when mic isn't enabled yet
-    showSnackbar('Mic off — running DSP Channel Simulator loopback...');
+    showSnackbar(`Mic off — simulating ${getProfile(this.profileId).label}...`);
     const sr = 48000;
-    const mod = modulatePacket(pkt.symbols, { sampleRate: sr, bandId: this.bandId, gain: 0.45 });
+    const mod = modulatePacket(pkt.symbols, { sampleRate: sr, profileId: this.profileId, gain: 0.55 });
 
-    // Inject subtle synthetic room noise (-26 dB) to verify real demodulation & Hamming
-    const noisy = new Float32Array(mod.samples.length + 2400);
+    const noisy = new Float32Array(mod.samples.length + 5000);
     for (let i = 0; i < noisy.length; i++) {
-      const sig = i >= 1200 && i - 1200 < mod.samples.length ? mod.samples[i - 1200] : 0;
-      noisy[i] = sig + (Math.random() - 0.5) * 0.03;
+      const sig = i >= 2200 && i - 2200 < mod.samples.length ? mod.samples[i - 2200] * 0.55 : 0;
+      noisy[i] = sig + (Math.random() - 0.5) * 0.025;
     }
 
     this._previewTxInVisualizer(noisy);
     const simDemod = new AcousticDemodulator({
       sampleRate: sr,
-      bandId: this.bandId,
+      profileId: this.profileId,
+      useMatchedFilter: this.exp.matchedFilter,
+      onDebug: (msg) => this._appendDebug(`[SIM] ${msg}`),
       onPacket: (res) => this._handleDecodedPacket({ ...res, isSim: true })
     });
 
@@ -370,6 +471,7 @@ class SonicLinkApp {
       : 'MIC OFF';
 
     if (!pkt.valid) {
+      this._appendDebug(`CRC FAIL dblErr=${pkt.doubleErrors || 0} snr=${pkt.snrDb}dB`);
       this.chatUI.addSystemMessage(
         `Noisy packet rejected (CRC mismatch${pkt.doubleErrors ? `, ${pkt.doubleErrors} uncorrectable nibbles` : ''}).`
       );
@@ -384,12 +486,16 @@ class SonicLinkApp {
     document.getElementById('metric-fixed').textContent = String(this.totalFixedBits);
     document.getElementById('metric-packets').textContent = String(this.packetsOkCount);
 
-    if (pkt.channelSnrDb) {
-      this.visualizer.updateCsi(pkt.channelSnrDb);
-    }
+    if (pkt.channelSnrDb) this.visualizer.updateCsi(pkt.channelSnrDb);
 
-    const rebuilt = encodePacket(pkt.text, pkt.senderId, pkt.flags);
-    this.visualizer.updatePipeline(buildPipelineInspect(rebuilt, pkt.bandId));
+    const rebuilt = encodePacket(pkt.text, pkt.senderId, pkt.flags, { repeatBody: pkt.mrcPayloadUsed });
+    this.visualizer.updatePipeline(buildPipelineInspect(rebuilt, pkt.profileId));
+    this._appendDebug(`RX OK "${pkt.text}" ${pkt.codedBps}bps SNR=${pkt.snrDb}dB fixed=${pkt.correctedBits} sync=${pkt.syncMethod}`);
+
+    if (this.exp.haptics) this.audioEngine.triggerHaptic('rx');
+    if (this.exp.chimes && !pkt.isSim) {
+      setTimeout(() => this.audioEngine.playChime('rx'), 40);
+    }
 
     this.chatUI.addMessage({
       direction: 'incoming',
@@ -399,10 +505,12 @@ class SonicLinkApp {
         crcValid: pkt.crcValid,
         correctedBits: pkt.correctedBits,
         softRescued: pkt.softRescued,
-        mrcHeaderUsed: pkt.mrcHeaderUsed,
+        syncMethod: pkt.syncMethod,
+        mrcPayloadUsed: pkt.mrcPayloadUsed,
         bps: pkt.codedBps,
         snrDb: pkt.snrDb
-      }
+      },
+      onHearWave: this._makeHearWaveHandler(rebuilt, pkt.profileId)
     });
   }
 

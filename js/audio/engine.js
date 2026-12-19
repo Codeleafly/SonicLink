@@ -2,8 +2,8 @@ import { modulatePacket } from '../dsp/modulator.js';
 
 /**
  * Web Audio API Engine.
- * Handles Speaker TX playback, Microphone RX capture (raw audio without browser DSP),
- * AudioWorklet capture with ScriptProcessor fallback, and Half-Duplex Echo Guard.
+ * Handles ultrasonic speaker TX, raw mic RX capture (AudioWorklet + ScriptProcessor fallback),
+ * Echo Guard, gentle UI Earcon Chimes, Haptic feedback, and Bat-Detector replay playback.
  */
 export class AcousticAudioEngine {
   constructor(options = {}) {
@@ -47,7 +47,6 @@ export class AcousticAudioEngine {
       throw new Error('Microphone requires HTTPS or localhost.');
     }
 
-    // Disable browser voice DSP so raw acoustic data tones pass untouched
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: false,
@@ -122,23 +121,75 @@ export class AcousticAudioEngine {
   _handleIncomingChunk(samples) {
     const now = performance.now();
     if (this.echoGuardEnabled && (this.isTransmitting || now < this.suppressRxUntil)) {
-      // Feed quiet zeros or skip while own speaker is active
       return;
     }
     this.onAudioChunk(samples);
   }
 
   /**
-   * Plays encoded packet over speaker.
-   * Returns modulated buffer info for visualizer/loopback.
+   * Gentle non-interfering UI notification chime played OUTSIDE ultrasonic packets.
    */
+  async playChime(type = 'rx') {
+    try {
+      const ctx = await this.ensureContext();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+
+      if (type === 'tx') {
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(760, now + 0.08);
+      } else {
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.exponentialRampToValueAtTime(990, now + 0.11);
+      }
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.08, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } catch (_) {
+      // Ignore autoplay blocks
+    }
+  }
+
+  triggerHaptic(type = 'rx') {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(type === 'tx' ? 28 : [32, 35, 32]);
+      } catch (_) {
+        // Ignore unsupported vibration
+      }
+    }
+  }
+
+  /**
+   * Plays audible Bat-Detector replay samples safely (with brief RX suppression).
+   */
+  async playAudibleSamples(samples, sampleRate) {
+    const ctx = await this.ensureContext();
+    const buf = ctx.createBuffer(1, samples.length, sampleRate);
+    buf.copyToChannel(samples, 0);
+
+    this.suppressRxUntil = performance.now() + (samples.length / sampleRate) * 1000 + 120;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start();
+  }
+
   async transmitSymbols(symbols, options = {}) {
     const ctx = await this.ensureContext();
-    const { bandId = 'musical', gain = 0.62, allowSelfReceive = false } = options;
+    const { profileId = 'standard', gain = 0.62, allowSelfReceive = false } = options;
 
     const modulated = modulatePacket(symbols, {
       sampleRate: ctx.sampleRate,
-      bandId,
+      profileId,
       gain
     });
 
@@ -162,7 +213,6 @@ export class AcousticAudioEngine {
         if (allowSelfReceive) {
           this.echoGuardEnabled = prevGuard;
         } else {
-          // 140 ms reverb guard tail after speaker finishes
           this.suppressRxUntil = performance.now() + 140;
         }
         this.onTxStateChange(false, modulated);

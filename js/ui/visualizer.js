@@ -1,32 +1,56 @@
 import { computeMagnitudeSpectrum } from '../dsp/fft.js';
-import { getBand } from '../dsp/config.js';
+import { getProfile } from '../dsp/config.js';
 
 /**
- * Real-Time Wave Lab Visualizer (FFT Spectrum, Oscilloscope & Physics Pipeline).
+ * Real-Time Wave Lab Visualizer (FFT Spectrum, Oscilloscope, Dynamic 2/4/8-Ch CSI & Pipeline).
  */
 export class WaveLabVisualizer {
   constructor(options = {}) {
     this.spectrumCanvas = options.spectrumCanvas;
     this.waveCanvas = options.waveCanvas;
-    this.bandId = options.bandId || 'musical';
+    this.profileId = options.profileId || 'standard';
     this.sampleRate = 48000;
 
     this.latestFrame = new Float32Array(1024);
-    this.hasSignal = false;
     this.rafId = null;
 
     this.pipeTextEl = document.getElementById('pipe-text');
     this.pipeBinaryEl = document.getElementById('pipe-binary');
     this.pipeHammingEl = document.getElementById('pipe-hamming');
     this.pipeTonesEl = document.getElementById('pipe-tones');
+    this.csiGridEl = document.getElementById('csi-grid');
+    this.csiTagEl = document.getElementById('csi-count-tag');
+
+    this.rebuildCsiGrid();
   }
 
-  setBand(bandId) {
-    this.bandId = bandId;
+  setProfile(profileId) {
+    this.profileId = profileId;
+    this.rebuildCsiGrid();
   }
 
   setSampleRate(sr) {
     if (sr) this.sampleRate = sr;
+  }
+
+  rebuildCsiGrid() {
+    if (!this.csiGridEl) return;
+    const profile = getProfile(this.profileId);
+    const chCount = profile.channelCount;
+    this.csiGridEl.style.setProperty('--csi-cols', String(chCount));
+    if (this.csiTagEl) this.csiTagEl.textContent = `${chCount}-Ch Live CSI`;
+
+    this.csiGridEl.innerHTML = '';
+    for (let c = 0; c < chCount; c++) {
+      const col = document.createElement('div');
+      col.className = 'csi-col';
+      col.innerHTML = `
+        <span class="csi-val mono" id="csi-val-${c}">--</span>
+        <div class="csi-bar-wrap"><div class="csi-bar-fill" id="csi-bar-${c}"></div></div>
+        <span class="csi-lbl mono">C${c + 1}</span>
+      `;
+      this.csiGridEl.appendChild(col);
+    }
   }
 
   pushAudioFrame(samples) {
@@ -38,7 +62,6 @@ export class WaveLabVisualizer {
       this.latestFrame.copyWithin(0, samples.length);
       this.latestFrame.set(samples, len - samples.length);
     }
-    this.hasSignal = true;
   }
 
   updatePipeline(info) {
@@ -51,11 +74,11 @@ export class WaveLabVisualizer {
 
   updateCsi(channelSnrDb) {
     if (!Array.isArray(channelSnrDb)) return;
-    for (let c = 0; c < 4; c++) {
+    for (let c = 0; c < channelSnrDb.length; c++) {
       const db = channelSnrDb[c] ?? 0;
       const valEl = document.getElementById(`csi-val-${c}`);
       const barEl = document.getElementById(`csi-bar-${c}`);
-      if (valEl) valEl.textContent = `${db.toFixed(1)}dB`;
+      if (valEl) valEl.textContent = `${db.toFixed(0)}dB`;
       if (barEl) {
         const pct = Math.max(8, Math.min(100, (db / 24) * 100));
         barEl.style.height = `${pct.toFixed(0)}%`;
@@ -71,13 +94,6 @@ export class WaveLabVisualizer {
       this.rafId = requestAnimationFrame(loop);
     };
     this.rafId = requestAnimationFrame(loop);
-  }
-
-  stop() {
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
   }
 
   _prepareCanvas(canvas) {
@@ -106,34 +122,31 @@ export class WaveLabVisualizer {
     const outline = this._getColor('--md-sys-color-outline-variant', '#cccccc');
     const labelColor = this._getColor('--md-sys-color-on-surface-variant', '#666666');
 
-    const band = getBand(this.bandId);
-    const minHz = this.bandId === 'silent' ? 14000 : 1200;
-    const maxHz = this.bandId === 'silent' ? 18200 : 5000;
+    const profile = getProfile(this.profileId);
+    const minHz = profile.spectrumMinHz;
+    const maxHz = profile.spectrumMaxHz;
 
-    // Highlight the 4 active carrier channel zones
+    // Highlight active carrier channel zones (2, 4, or 8 lanes)
     ctx.fillStyle = primary + '22';
-    for (let c = 0; c < 4; c++) {
-      const ch = band.channels[c];
-      const x1 = ((ch[0] - 50 - minHz) / (maxHz - minHz)) * w;
-      const x2 = ((ch[3] + 50 - minHz) / (maxHz - minHz)) * w;
-      ctx.fillRect(x1, 0, Math.max(4, x2 - x1), h);
+    for (let c = 0; c < profile.channelCount; c++) {
+      const ch = profile.channels[c];
+      const x1 = ((ch[0] - 25 - minHz) / (maxHz - minHz)) * w;
+      const x2 = ((ch[3] + 25 - minHz) / (maxHz - minHz)) * w;
+      ctx.fillRect(x1, 0, Math.max(3, x2 - x1), h);
     }
 
-    // Draw subtle frequency axis ticks
     ctx.fillStyle = labelColor;
     ctx.font = `${10 * dpr}px ui-monospace, monospace`;
-    const stepHz = this.bandId === 'silent' ? 1000 : 1000;
-    for (let hz = Math.ceil(minHz / stepHz) * stepHz; hz <= maxHz; hz += stepHz) {
+    for (let hz = Math.ceil(minHz / 1000) * 1000; hz <= maxHz; hz += 1000) {
       const x = ((hz - minHz) / (maxHz - minHz)) * w;
       ctx.strokeStyle = outline + '66';
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h - 16 * dpr);
       ctx.stroke();
-      ctx.fillText(`${(hz / 1000).toFixed(1)}k`, Math.min(w - 28 * dpr, x + 3 * dpr), h - 4 * dpr);
+      ctx.fillText(`${(hz / 1000).toFixed(0)}k`, Math.min(w - 22 * dpr, x + 3 * dpr), h - 4 * dpr);
     }
 
-    // Compute FFT magnitude spectrum
     const fftSize = 1024;
     const mags = computeMagnitudeSpectrum(this.latestFrame, fftSize);
     const binHz = this.sampleRate / fftSize;
@@ -151,7 +164,7 @@ export class WaveLabVisualizer {
         mags[Math.min(mags.length - 1, bin + 1)] * 0.85
       );
       const db = 20 * Math.log10(Math.max(1e-5, neighbor));
-      const norm = Math.max(0, Math.min(1, (db + 78) / 58));
+      const norm = Math.max(0, Math.min(1, (db + 82) / 60));
       const y = plotH - norm * (plotH - 6 * dpr);
 
       if (!started) {
@@ -175,7 +188,6 @@ export class WaveLabVisualizer {
     const primary = this._getColor('--md-sys-color-primary', '#136f85');
     const outline = this._getColor('--md-sys-color-outline-variant', '#cccccc');
 
-    // Center zero line
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1;
     ctx.beginPath();

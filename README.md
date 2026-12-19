@@ -1,65 +1,21 @@
 # SonicLink v0.0.1
 
-**Offline Real-Time Sound-Wave Messenger** — Built from scratch using pure **HTML, CSS, and Modular JavaScript** with zero external libraries.
+**Pure-Ultrasonic Offline Sound-Wave Messenger** — Built from scratch using pure **HTML, CSS, and Modular JavaScript** with zero external libraries.
 
-Designed for the **Sriramik Science Exhibition (28 February 2027)** so visitors and parents can *hear, visualize, block, and feel* how physical waves carry digital information through air without Wi-Fi, Bluetooth, or Cellular data.
+Designed for the **Sriramik Science Exhibition (28 February 2027)** so visitors and parents can *see, feel, and even replay* how invisible physical waves carry digital messages through air without Wi-Fi, Bluetooth, or Cellular data.
 
 ---
 
-## Scientific Features
+## Core Architecture & Experimental Features
 
-- **Schroeder Low-PAPR Multi-Tone Synthesis:** Optimizes carrier phase offsets with pure linear per-symbol peak normalization (`62%` default, zero intermodulation distortion).
-- **Gray-Coded 4×4-FSK + Time-Frequency Interleaver:** Adjacent-tone confusion flips only 1 bit, and a bijective interleaver spreads burst noise or speaker frequency notches across codewords.
-- **MRC Diversity Header:** Sends dual channel-rotated header copies and merges their soft LLRs via Maximal-Ratio Combining.
-- **Chase-2 Soft Hamming(8,4) + CRC-8:** Uses analog Goertzel log-likelihood margins to rescue 2-bit erasures automatically.
-- **Ear-Safe Acoustic Modes:**
-  - **Musical Mode (`1.8–4.5 kHz`):** Gentle Tukey-windowed polyphonic chimes (`36 ms` symbol with `5 ms` echo guard).
-  - **Near-Silent Mode (`14.8–17.4 kHz`):** High-band comparison mode.
-- **Chirp Synchronization & CSI:** `70 ms` upward FM chirp + `45 ms` echo decay gap + fine `1.5 ms` alignment + live 4-channel SNR monitoring.
-- **Pure-JS DSP Engine:** Custom Goertzel tone detector + Radix-2 Cooley-Tukey FFT + `AudioWorklet` capture (with `ScriptProcessorNode` fallback) + raw mic constraints (`echoCancellation: false`, `noiseSuppression: false`, `autoGainControl: false`).
-- **True Offline Proof (PWA):** Service Worker caches all modules so visitors can enable **Airplane Mode** after loading and still exchange messages over sound waves.
-- **Material You (M3) Mobile-First UI:** Dynamic seed color themes, light/dark mode, live FFT spectrum, oscilloscope, SNR/throughput telemetry, and a step-by-step **Live Physics Pipeline**.
-
-## Modular Structure
-
-```text
-SonicLink/
-├── index.html
-├── manifest.webmanifest
-├── sw.js
-├── css/
-│   ├── tokens.css
-│   ├── base.css
-│   ├── components.css
-│   └── layout.css
-└── js/
-    ├── app.js
-    ├── audio/
-    │   ├── engine.js
-    │   └── worklet-processor.js
-    ├── dsp/
-    │   ├── config.js
-    │   ├── demodulator.js
-    │   ├── fft.js
-    │   └── modulator.js
-    ├── protocol/
-    │   ├── crc8.js
-    │   ├── hamming.js
-    │   ├── interleave.js
-    │   └── packet.js
-    └── ui/
-        ├── chat.js
-        ├── modals.js
-        ├── theme.js
-        └── visualizer.js
-```
-
-## Running Locally
-
-Because ES Modules and `getUserMedia` require `localhost` or `HTTPS`:
-
-```bash
-python3 -m http.server 8080
-```
-
-Then open `http://localhost:8080` in your browser.
+- **Pure Ultrasonic Sweet Spot (`14.2–16.7 kHz`):** Operates above human speech, fan noise, and everyday room reverberation with zero-IMD linear peak normalization.
+- **3 Ultrasonic Transmission Profiles (in Settings → Experimental Features):**
+  - **Silent 4-Ch (Default):** `14.6–16.5 kHz`, 4 parallel Gray-coded channels, `222 coded bps`.
+  - **Long-Range 2-Ch (Experimental):** `14.6–15.4 kHz`, 2 channels + `50 ms` integration + `2×` MRC payload repetition (`+9 dB` margin for 2×–3× range!).
+  - **Turbo 8-Ch (Experimental):** `14.2–16.7 kHz`, 8 parallel orthogonal channels (`16` bits/symbol, `444 coded bps` close-range speed test!).
+- **FFT Chirp Matched-Filter Sync:** Sonar-style pulse compression locks onto weak signals from farther away (toggleable vs Goertzel Sync).
+- **2-Stage 4 kHz High-Pass Filter:** Rejects speech, laughter, shouting, and rumble before demodulation.
+- **Bat-Detector "Hear Wave" Replay:** Heterodyne frequency shifting translates ultrasonic waves down to soft `~1–3 kHz` audible chimes so visitors can hear what traveled invisibly!
+- **Audible UI Chimes & Haptic Vibration:** Gentle feedback outside data packets for a tactile parent demo.
+- **MRC Diversity Header + Interleaver + Chase-2 Soft Hamming(8,4) + CRC-8.**
+- **Live 2/4/8-Channel CSI & Offline PWA:** Real-time sub-carrier SNR bars plus Service Worker caching for **Airplane Mode** demonstrations.

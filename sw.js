@@ -1,4 +1,4 @@
-const CACHE_NAME = 'soniclink-cache-r4';
+const CACHE_NAME = 'soniclink-cache-r5';
 
 const CORE_ASSETS = [
   './',
